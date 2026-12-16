@@ -689,3 +689,20 @@ input::placeholder { color: var(--text-muted); opacity: 1; }
   .gioco__corpo { padding: var(--space-sm) 1rem 1rem; }
 }
 .mini-verdetto--gratis { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+
+/* ── 16. INVITI ───────────────────────────────────────────── */
+.inviti { margin-top: var(--space-lg); padding-top: var(--space-md); border-top: 1px solid var(--border); }
+.invito__form { max-width: 34rem; margin-top: var(--space-md); }
+.invito__form .collega__riga input { text-transform: none; letter-spacing: normal; }
+.inviti .collega { max-width: 34rem; }
+.inviti .collega input { text-transform: none; letter-spacing: normal; }
+.invito__link {
+  display: block; flex: 1 1 100%; padding: 0.5rem 0.6rem; background: var(--bg-elevated); border: 1px solid var(--border-forte);
+  color: var(--accent); font-size: 0.74rem; overflow-wrap: anywhere; user-select: all;
+}
+.invito__nuovo { margin-top: var(--space-sm); padding: var(--space-sm) var(--space-md); border: 1px solid var(--accent); background: rgba(62, 224, 127, 0.06); max-width: 44rem; }
+.invito__fatto { margin-top: var(--space-md); max-width: 44rem; }
+.invito__fatto .btn--primary { margin-top: var(--space-md); }
+.riga-invito .btn { flex: none; }
+.riga-amico.riga-invito { grid-template-columns: 1fr auto; }
+.riga-invito .riga-amico__info { display: block; }

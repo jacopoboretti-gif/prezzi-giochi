@@ -15,6 +15,8 @@
 //
 // Accesso: ogni lista ha un link segreto (…/#<token>). La pagina manda il token
 // nell'intestazione Authorization; nel database c'è solo il suo hash SHA-256.
+// Inviti: una lista col permesso (puo_invitare) crea link monouso (…/#invito=<codice>, 14 giorni);
+// chi lo apre sceglie il nome e riceve il suo link personale, già collegato come amico.
 //
 // In più: verdetto "compra o aspetta" (verdetto.js + calendario.js), gemelli PC/Switch,
 // radar co-op fra liste di amici, guardiano del rimborso (rimborso.js), stima del prezzo ai saldi
@@ -36,6 +38,10 @@ const RICERCA_GEMELLO_OGNI = 30;        // giorni: un gioco senza gemello si ric
 const TENTATIVI_AMICO = 20;             // codici amico sbagliati al giorno per lista
 const STAGIONI_PER_GIRO = 15;           // storici ITAD per controllo (1 richiesta a gioco; limite 100 ogni 5 minuti)
 const STAGIONI_OGNI = 20;               // giorni: lo storico per stagione si ricalcola (dopo ogni saldo cambia)
+const INVITO_GIORNI = 14;               // un invito non usato scade
+const INVITI_APERTI_MAX = 10;           // inviti non ancora usati per lista
+const INVITATI_MAX = 25;                // liste nate dagli inviti di una lista
+const INVITI_SBAGLIATI_MAX = 100;       // codici d'invito sbagliati al giorno, in tutto
 const REGALI_OGNI = 6 * 3600 * 1000;    // i regali si ricontrollano anche aprendo la pagina, se più vecchi di 6 ore
 const REGALI_AVVISO_MAX = 6;            // regali nuovi per messaggio Telegram (prima quelli della lista e i più ricchi)
 
@@ -54,6 +60,17 @@ async function sha256(testo) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(testo));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** Stringa casuale sicura in base64url (32 byte = 256 bit). */
+function casuale(byte = 32) {
+  const b = crypto.getRandomValues(new Uint8Array(byte));
+  return btoa(String.fromCharCode(...b)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+const CODICE_INVITO = /^[A-Za-z0-9_-]{30,80}$/;
+const nomeValido = (n) => {
+  const t = String(n ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  return t.length >= 1 && t.length <= 30 ? t : null;
+};
 
 const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // niente 0/O, 1/I
 function nuovoCodiceAmico() {
@@ -343,7 +360,7 @@ async function lista(request, env) {
   const auth = request.headers.get('Authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   if (!/^[A-Za-z0-9_-]{30,80}$/.test(token)) return null;
-  return env.DB.prepare('SELECT id, nome, telegram_chat, avvisi, codice_amico, budget FROM liste WHERE id = ?').bind(await sha256(token)).first();
+  return env.DB.prepare('SELECT id, nome, telegram_chat, avvisi, codice_amico, budget, puo_invitare FROM liste WHERE id = ?').bind(await sha256(token)).first();
 }
 
 async function codiceAmico(env, l) {
@@ -449,6 +466,7 @@ async function statoLista(env, l) {
 
   return {
     lista: { nome: l.nome, avvisi: !!l.avvisi, telegram: !!l.telegram_chat, codice_amico: await codiceAmico(env, l), budget: l.budget ?? null },
+    inviti: l.puo_invitare ? await invitiDi(env, l) : null,
     ultimo_giro: giro?.valore || null,
     saldi,
     amici,
@@ -459,6 +477,62 @@ async function statoLista(env, l) {
       return { ...vistaRegalo(r), preso: giaPresi.has(r.id), in_lista: giochiLista[0] || null };
     }),
   };
+}
+
+// ── inviti ────────────────────────────────────────────────────────────
+async function invitiDi(env, l) {
+  const { results } = await env.DB.prepare(
+    `SELECT i.id, i.per, i.creato, i.scade, i.usato_il, x.nome AS nome_lista
+     FROM inviti i LEFT JOIN liste x ON x.id = i.lista_id WHERE i.da = ? ORDER BY i.creato DESC`,
+  ).bind(l.id).all();
+  const ora = adesso();
+  return {
+    aperti: results.filter((i) => !i.usato_il && i.scade > ora).map((i) => ({ id: i.id, per: i.per, scade: i.scade })),
+    entrati: results.filter((i) => i.usato_il && i.nome_lista).map((i) => ({ id: i.id, nome: i.nome_lista, il: i.usato_il.slice(0, 10) })),
+    massimo: INVITATI_MAX,
+  };
+}
+
+/** Invito valido dal codice in chiaro, o un errore già pronto. Conta i codici sbagliati. */
+async function invitoDaCodice(env, codice) {
+  const chiave = `invito-sbagliato:${oggi()}`;
+  const sbagliati = +((await env.DB.prepare('SELECT valore FROM meta WHERE chiave = ?').bind(chiave).first())?.valore || 0);
+  if (sbagliati >= INVITI_SBAGLIATI_MAX) return { errore: errore(429, 'Troppi tentativi oggi: riprova domani') };
+  const inv = CODICE_INVITO.test(codice || '')
+    ? await env.DB.prepare('SELECT i.*, l.nome AS da_nome FROM inviti i JOIN liste l ON l.id = i.da WHERE i.id = ?').bind(await sha256(codice)).first()
+    : null;
+  if (!inv) {
+    await env.DB.prepare('INSERT OR REPLACE INTO meta (chiave, valore) VALUES (?, ?)').bind(chiave, String(sbagliati + 1)).run();
+    return { errore: errore(404, 'Invito non trovato: controlla di aver aperto il link completo') };
+  }
+  if (inv.usato_il) return { errore: errore(410, 'Questo invito è già stato usato. Se è tuo, apri la tua lista con il tuo link personale; altrimenti chiedine uno nuovo.') };
+  if (inv.scade <= adesso()) return { errore: errore(410, 'Questo invito è scaduto: chiedine uno nuovo a chi te l\'ha mandato.') };
+  return { inv };
+}
+
+async function apiInviti(request, env, percorso) {
+  const d = await corpo(request);
+  const { inv, errore: e } = await invitoDaCodice(env, String(d?.codice || ''));
+  if (e) return e;
+  if (percorso === '/api/inviti/controlla') {
+    return json({ da: inv.da_nome, per: inv.per, scade: inv.scade });
+  }
+  // accetta
+  const nome = nomeValido(d?.nome);
+  if (!nome) return errore(400, 'Scrivi un nome da 1 a 30 caratteri');
+  const token = casuale(32);
+  const id = await sha256(token);
+  const ora = adesso();
+  // Prima si "consuma" l'invito: se due aprono lo stesso link insieme, passa solo il primo.
+  const preso = await env.DB.prepare('UPDATE inviti SET usato_il = ?, lista_id = ? WHERE id = ? AND usato_il IS NULL AND scade > ?')
+    .bind(ora, id, inv.id, ora).run();
+  if (!preso.meta.changes) return errore(410, 'Questo invito è appena stato usato: chiedine uno nuovo.');
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO liste (id, nome, avvisi, invitata_da) VALUES (?, ?, 0, ?)').bind(id, nome, inv.da),
+    env.DB.prepare('INSERT OR IGNORE INTO amicizie (a, b) VALUES (?, ?)').bind(id, inv.da),
+    env.DB.prepare('INSERT OR IGNORE INTO amicizie (a, b) VALUES (?, ?)').bind(inv.da, id),
+  ]);
+  return json({ token, nome, da: inv.da_nome });
 }
 
 // ── API ───────────────────────────────────────────────────────────────
@@ -477,6 +551,10 @@ async function api(request, env, url) {
   }
 
   if (percorso.startsWith('/api/interno/')) return interno(request, env, percorso, metodo);
+  // Inviti: il codice d'invito fa da chiave, prima del link personale.
+  if ((percorso === '/api/inviti/controlla' || percorso === '/api/inviti/accetta') && metodo === 'POST') {
+    return apiInviti(request, env, percorso);
+  }
 
   const l = await lista(request, env);
   if (!l) return errore(401, 'Link della lista mancante o non valido');
@@ -600,6 +678,47 @@ async function api(request, env, url) {
       if (b !== null && !(b >= 1 && b <= 5000)) return errore(400, 'Budget non valido: da 1 a 5000 € al mese');
       l.budget = b;
       await env.DB.prepare('UPDATE liste SET budget = ? WHERE id = ?').bind(b, l.id).run();
+    }
+    return json(await statoLista(env, l));
+  }
+
+  // ── inviti (solo liste col permesso) ──
+  if (percorso === '/api/inviti' && metodo === 'POST') {
+    if (!l.puo_invitare) return errore(403, 'Questa lista non può invitare');
+    const d = (await corpo(request)) || {};
+    const per = d.per ? nomeValido(d.per) : null;
+    if (d.per && !per) return errore(400, 'Nome non valido: da 1 a 30 caratteri');
+    const conti = await env.DB.prepare(
+      'SELECT SUM(usato_il IS NULL AND scade > ?) AS aperti, (SELECT COUNT(*) FROM liste WHERE invitata_da = ?) AS entrati FROM inviti WHERE da = ?',
+    ).bind(adesso(), l.id, l.id).first();
+    if ((conti?.aperti || 0) >= INVITI_APERTI_MAX) return errore(429, `Hai già ${INVITI_APERTI_MAX} inviti in attesa: annullane qualcuno`);
+    if ((conti?.entrati || 0) >= INVITATI_MAX) return errore(429, `Hai raggiunto ${INVITATI_MAX} amici invitati`);
+    const codice = casuale(32);
+    const scade = new Date(Date.now() + INVITO_GIORNI * 86_400_000).toISOString().slice(0, 16);
+    await env.DB.prepare("DELETE FROM inviti WHERE da = ? AND usato_il IS NULL AND scade <= ?").bind(l.id, adesso()).run();   // pulizia
+    await env.DB.prepare('INSERT INTO inviti (id, da, per, creato, scade) VALUES (?, ?, ?, ?, ?)')
+      .bind(await sha256(codice), l.id, per, adesso(), scade).run();
+    return json({ codice, per, scade, stato: await statoLista(env, l) });
+  }
+  const mi = percorso.match(/^\/api\/inviti\/([0-9a-f]{64})$/);
+  if (mi && metodo === 'DELETE') {
+    if (!l.puo_invitare) return errore(403, 'Questa lista non può invitare');
+    const inv = await env.DB.prepare('SELECT id, usato_il, lista_id FROM inviti WHERE id = ? AND da = ?').bind(mi[1], l.id).first();
+    if (!inv) return errore(404, 'Invito non trovato');
+    if (!inv.usato_il) {
+      await env.DB.prepare('DELETE FROM inviti WHERE id = ?').bind(inv.id).run();
+    } else {
+      // Togli l'accesso: la lista dell'amico si cancella (giochi seguiti e amicizie con lei, a cascata).
+      const sua = await env.DB.prepare('SELECT id FROM liste WHERE id = ? AND invitata_da = ?').bind(inv.lista_id, l.id).first();
+      await env.DB.batch([
+        ...(sua ? [
+          env.DB.prepare('DELETE FROM regali_presi WHERE lista_id = ?').bind(sua.id),
+          env.DB.prepare('DELETE FROM seguiti WHERE lista_id = ?').bind(sua.id),
+          env.DB.prepare('DELETE FROM amicizie WHERE a = ? OR b = ?').bind(sua.id, sua.id),
+          env.DB.prepare('DELETE FROM liste WHERE id = ?').bind(sua.id),
+        ] : []),
+        env.DB.prepare('DELETE FROM inviti WHERE id = ?').bind(inv.id),
+      ]);
     }
     return json(await statoLista(env, l));
   }

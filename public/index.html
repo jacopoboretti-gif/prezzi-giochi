@@ -64,7 +64,34 @@
       <div class="container">
         <span class="label">Accesso</span>
         <h2 class="sezione__titolo" id="titolo-senza">Questa è una lista privata</h2>
-        <p class="testo">Ogni lista si apre con il suo <strong>link personale</strong>, quello che ti ha mandato chi gestisce Prezzi giochi. Aprilo una volta su questo dispositivo: da lì in poi la pagina se lo ricorda.</p>
+        <p class="testo">Ogni lista si apre con il suo <strong>link personale</strong>, quello che hai ricevuto quando hai creato la lista da un invito. Aprilo una volta su questo dispositivo: da lì in poi la pagina se lo ricorda.</p>
+      </div>
+    </section>
+
+    <!-- ── INVITO: chi apre un link d'invito si crea la sua lista ── -->
+    <section class="sezione" id="invito" hidden aria-labelledby="titolo-invito">
+      <div class="container">
+        <span class="label">Invito</span>
+        <h2 class="sezione__titolo" id="titolo-invito" tabindex="-1">Hai un invito</h2>
+        <p class="testo" id="invito-testo">Controllo l'invito…</p>
+        <form class="collega invito__form" id="invito-form" hidden>
+          <label for="invito-nome">Il tuo nome (lo vedono gli amici collegati)</label>
+          <div class="collega__riga">
+            <input id="invito-nome" name="nome" type="text" autocomplete="given-name" maxlength="30" required />
+            <button class="btn btn--primary btn--piccolo" type="submit">Crea la mia lista</button>
+          </div>
+          <p class="nota" id="invito-gia" hidden>Su questo dispositivo c'è già una lista aperta: se continui, la pagina aprirà quella nuova. Il link della lista di prima resta valido.</p>
+        </form>
+        <p class="nota" id="invito-esito" role="status"></p>
+        <div class="invito__fatto" id="invito-fatto" hidden>
+          <p class="testo"><strong>Questo è il tuo link personale.</strong> È l'unica chiave della tua lista: salvalo nei preferiti o in un posto sicuro e non girarlo a nessuno. Su questo dispositivo la pagina se lo ricorda già.</p>
+          <div class="link-personale">
+            <code class="invito__link" id="invito-link"></code>
+            <button class="btn btn--ghost btn--piccolo" id="invito-copia" type="button">Copia il link</button>
+          </div>
+          <p class="nota" id="invito-copia-esito" role="status"></p>
+          <a class="btn btn--primary" id="invito-apri" href="./">Apri la mia lista</a>
+        </div>
       </div>
     </section>
 
@@ -204,6 +231,28 @@
           </div>
           <p class="nota" id="amici-esito" role="status"></p>
           <div id="amici-lista" class="amici__lista"></div>
+
+          <div class="inviti" id="inviti" hidden>
+            <h3 class="amico__sotto">Invita un amico</h3>
+            <p class="testo">Crea un link d'invito e mandalo a un amico: lo apre, sceglie il nome e ha la sua lista, già collegata alla tua. Ogni link vale <strong>una volta sola</strong> e scade dopo 14 giorni.</p>
+            <form class="collega" id="invita">
+              <label for="invita-per">Per chi è (facoltativo, solo per te)</label>
+              <div class="collega__riga">
+                <input id="invita-per" name="per" type="text" maxlength="30" autocomplete="off" placeholder="es. Marco" />
+                <button class="btn btn--primary btn--piccolo" type="submit">Crea link d'invito</button>
+              </div>
+            </form>
+            <div class="invito__nuovo" id="invito-nuovo" hidden>
+              <p class="nota" id="invito-nuovo-testo"></p>
+              <div class="link-personale">
+                <code class="invito__link" id="invito-nuovo-link"></code>
+                <button class="btn btn--ghost btn--piccolo" id="invito-nuovo-copia" type="button">Copia</button>
+                <button class="btn btn--ghost btn--piccolo" id="invito-nuovo-condividi" type="button" hidden>Condividi</button>
+              </div>
+            </div>
+            <p class="nota" id="inviti-esito" role="status"></p>
+            <div id="inviti-lista"></div>
+          </div>
         </div>
       </section>
     </div>

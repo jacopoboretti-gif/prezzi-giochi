@@ -404,6 +404,7 @@ function disegna() {
   griglia.replaceChildren(...visibili.map(card));
   disegnaRegali();
   disegnaAmici();
+  disegnaInviti();
   disegnaPiano();
   if (!tutti.length) {
     griglia.append(el('div', { class: 'vuoto' },
@@ -688,6 +689,112 @@ function disegnaAmici() {
   }));
 }
 
+// ── INVITI ───────────────────────────────────────────────────
+async function copia(testo, esito, ok = 'Link copiato.') {
+  try { await navigator.clipboard.writeText(testo); $(esito).textContent = ok; }
+  catch { $(esito).textContent = 'Copia non riuscita: seleziona il link e copialo a mano.'; }
+}
+
+async function postaInvito(percorso, corpo) {
+  const r = await fetch(percorso, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.errore || 'Qualcosa non ha funzionato, riprova');
+  return j;
+}
+
+// Chi apre …/#invito=<codice>: controlla l'invito, sceglie il nome, riceve il suo link personale.
+async function apriInvito(codice) {
+  $('#invito').hidden = false;
+  $('#contatori').hidden = true;
+  $('#ultimo-giro').textContent = 'Invito a Prezzi giochi';
+  const testo = $('#invito-testo');
+  try {
+    const inv = await postaInvito('/api/inviti/controlla', { codice });
+    testo.textContent = `${inv.da} ti invita a Prezzi giochi: una lista dei giochi che vuoi, PC e Switch, con i prezzi controllati due volte al giorno, il consiglio «compra o aspetta», i giochi regalati e il radar dei giochi da fare insieme. Scegli il nome e crei la tua lista: sarà già collegata a quella di ${inv.da}.`;
+    $('#invito-form').hidden = false;
+    if (inv.per) $('#invito-nome').value = inv.per;
+    $('#invito-gia').hidden = !localStorage.getItem(CHIAVE);
+    $('#invito-nome').focus();
+  } catch (err) {
+    testo.textContent = err.message;
+    return;
+  }
+  $('#invito-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#invito-form button');
+    btn.disabled = true;
+    $('#invito-esito').textContent = 'Creo la tua lista…';
+    try {
+      const r = await postaInvito('/api/inviti/accetta', { codice, nome: $('#invito-nome').value });
+      localStorage.setItem(CHIAVE, r.token);
+      history.replaceState(null, '', location.pathname);   // il codice d'invito non resta nella barra
+      const link = `${location.origin}/#${r.token}`;
+      $('#invito-form').hidden = true;
+      $('#invito-esito').textContent = '';
+      $('#titolo-invito').textContent = `Ciao ${r.nome}, la tua lista è pronta`;
+      $('#invito-testo').textContent = `Sei già collegato a ${r.da}: vedrete i giochi che volete tutti e due e quelli da fare insieme.`;
+      $('#invito-link').textContent = link;
+      $('#invito-fatto').hidden = false;
+      $('#invito-copia').addEventListener('click', () => copia(link, '#invito-copia-esito'));
+      $('#titolo-invito').focus();
+    } catch (err) {
+      $('#invito-esito').textContent = err.message;
+      btn.disabled = false;
+    }
+  });
+}
+
+function disegnaInviti() {
+  const box = $('#inviti');
+  const inv = dati.inviti;
+  box.hidden = !inv;
+  if (!inv) return;
+  const parti = [];
+  if (inv.aperti.length) {
+    parti.push(el('h4', { class: 'amico__sotto', text: `In attesa (${inv.aperti.length})` }),
+      el('ul', { class: 'righe-amico' }, ...inv.aperti.map((i) => {
+        const annulla = el('button', { type: 'button', class: 'btn btn--togli btn--piccolo', text: 'Annulla', 'aria-label': `Annulla l'invito${i.per ? ' per ' + i.per : ''}` });
+        annulla.addEventListener('click', () => azioneInvito(i.id, annulla, 'Invito annullato: quel link non funziona più.'));
+        return el('li', { class: 'riga-amico riga-invito' },
+          el('span', { class: 'riga-amico__nome', text: i.per ? `Per ${i.per}` : 'Invito senza nome' },
+            el('span', { class: 'riga-amico__info', text: `vale fino al ${dataLunga(i.scade + 'Z')}` })),
+          annulla);
+      })),
+      el('p', { class: 'nota', text: 'Il link di un invito si vede solo appena creato: se l\'hai perso, annullalo e creane un altro.' }));
+  }
+  if (inv.entrati.length) {
+    parti.push(el('h4', { class: 'amico__sotto', text: `Entrati con un tuo invito (${inv.entrati.length} su ${inv.massimo})` }),
+      el('ul', { class: 'righe-amico' }, ...inv.entrati.map((i) => {
+        const togli = el('button', { type: 'button', class: 'btn btn--togli btn--piccolo', text: 'Togli accesso', 'aria-label': `Togli l'accesso a ${i.nome}` });
+        let pronto = false, timer;
+        togli.addEventListener('click', () => {
+          if (!pronto) {   // due passi: la lista dell'amico si cancella davvero
+            pronto = true;
+            togli.textContent = 'Confermi? Cancella la sua lista';
+            togli.setAttribute('aria-label', `Conferma: cancella la lista di ${i.nome}`);
+            timer = setTimeout(() => { pronto = false; togli.textContent = 'Togli accesso'; togli.setAttribute('aria-label', `Togli l'accesso a ${i.nome}`); }, 6000);
+            return;
+          }
+          clearTimeout(timer);
+          azioneInvito(i.id, togli, `Accesso tolto: la lista di ${i.nome} è cancellata.`);
+        });
+        return el('li', { class: 'riga-amico riga-invito' },
+          el('span', { class: 'riga-amico__nome', text: i.nome }, el('span', { class: 'riga-amico__info', text: `con la sua lista dal ${dataLunga(i.il)}` })),
+          togli);
+      })));
+  }
+  $('#inviti-lista').replaceChildren(...parti);
+}
+
+async function azioneInvito(id, btn, ok) {
+  btn.disabled = true;
+  try {
+    dati = await api('/api/inviti/' + id, { method: 'DELETE' });
+    disegna();
+    $('#inviti-esito').textContent = ok;
+  } catch (err) { $('#inviti-esito').textContent = err.message; btn.disabled = false; }
+}
+
 // ── AVVIO ────────────────────────────────────────────────────
 async function aggiornaTutto() {
   const b = $('#aggiorna');
@@ -704,6 +811,7 @@ async function aggiornaTutto() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  if (location.hash.startsWith('#invito=')) return apriInvito(location.hash.slice(8));
   if (!token()) return mostraSenzaLink();
 
   $('#cerca').addEventListener('submit', cerca);
@@ -774,6 +882,29 @@ document.addEventListener('DOMContentLoaded', async () => {
       disegna();
     } catch (err) { $('#amici-esito').textContent = err.message; }
   });
+  $('#invita').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#invita button');
+    btn.disabled = true;
+    try {
+      const r = await api('/api/inviti', { method: 'POST', body: JSON.stringify({ per: $('#invita-per').value.trim() || null }) });
+      dati = r.stato;
+      disegna();
+      const link = `${location.origin}/#invito=${r.codice}`;
+      $('#invito-nuovo-link').textContent = link;
+      $('#invito-nuovo-testo').textContent = `Ecco il link d'invito${r.per ? ' per ' + r.per : ''}: mandaglielo in privato. Vale una volta sola, fino al ${dataLunga(r.scade + 'Z')}.`;
+      $('#invito-nuovo').hidden = false;
+      $('#invita-per').value = '';
+      $('#inviti-esito').textContent = '';
+      const cond = $('#invito-nuovo-condividi');
+      cond.hidden = !navigator.share;
+      cond.onclick = () => navigator.share({ title: 'Prezzi giochi', text: 'Ti invito su Prezzi giochi: apri il link e crea la tua lista dei giochi.', url: link }).catch(() => {});
+      $('#invito-nuovo-copia').onclick = () => copia(link, '#inviti-esito');
+      $('#invito-nuovo-copia').focus();
+    } catch (err) { $('#inviti-esito').textContent = err.message; }
+    btn.disabled = false;
+  });
+
   $('#copia-link').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(`${location.origin}/#${token()}`);

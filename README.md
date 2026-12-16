@@ -88,6 +88,12 @@ gh secret set PREZZI_URL                       # l'indirizzo del Worker
 npm run nuova-lista -- "Nome"                  # stampa il link personale
 ```
 
+Inviti: una lista col permesso (`puo_invitare = 1`, si dà a mano nel database) vede nella sezione
+Amici il riquadro «Invita un amico». Ogni link d'invito (`…/#invito=<codice>`) vale una volta sola e
+scade dopo 14 giorni; chi lo apre sceglie il nome e riceve il suo link personale, già collegato come
+amico. Nel database ci sono solo gli hash dei codici. Limiti: 10 inviti in attesa e 25 amici per lista;
+«Togli accesso» cancella la lista dell'amico. Le liste invitate non possono invitare a loro volta.
+
 Giochi regalati: la sezione «Gratis» elenca i giochi interi regalati adesso per PC e Switch.
 Epic Games Store dalla sua fonte ufficiale (anche quelli della settimana dopo), gli altri negozi
 da [GamerPower](https://www.gamerpower.com/) (API gratuita, chiede un link a GamerPower.com:
