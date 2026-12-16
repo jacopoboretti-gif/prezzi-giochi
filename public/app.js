@@ -263,6 +263,21 @@ function card(g) {
     });
   } else gem.remove();
 
+  // Switch: la copia fisica nei negozi spesso costa meno dell'eShop.
+  // Solo link di ricerca ai comparatori (nessun prezzo copiato dai loro siti).
+  const fis = $('.fisico', n);
+  if (sw) {
+    const q = `${g.titolo.replace(/[™®©]/g, '')} ${g.sistema === 'Nintendo Switch 2' ? 'switch 2' : 'switch'}`.replace(/\s+/g, ' ').trim();
+    const dove = {
+      trovaprezzi: `https://www.trovaprezzi.it/categoria.aspx?id=-1&libera=${encodeURIComponent(q).replace(/%20/g, '+')}`,
+      idealo: `https://www.idealo.it/risultati.html?q=${encodeURIComponent(q).replace(/%20/g, '+')}`,
+    };
+    for (const l of fis.querySelectorAll('.fisico__link')) {
+      l.href = dove[l.dataset.negozio];
+      l.setAttribute('aria-label', `Cerca la copia fisica di ${g.titolo} su ${l.textContent} (si apre in una nuova scheda)`);
+    }
+  } else fis.remove();
+
   // Prezzo obiettivo
   const form = $('.obiettivo', n);
   const inp = $('input', form);

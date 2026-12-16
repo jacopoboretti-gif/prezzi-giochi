@@ -532,6 +532,10 @@ input::placeholder { color: var(--text-muted); opacity: 1; }
   font-family: var(--font-mono); font-size: 0.64rem; color: var(--text-muted); text-decoration: underline; text-underline-offset: 0.2em;
 }
 .gemello__no:hover { color: var(--rosso); }
+.fisico { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.7rem; font-size: 0.74rem; color: var(--text-secondary); }
+.fisico__link { color: var(--text-primary); text-underline-offset: 0.2em; }
+.fisico__link::after { content: ' ↗'; color: var(--accent); }
+.fisico__link:hover, .fisico__link:focus-visible { color: var(--accent); }
 
 /* ── 13. AMICI ────────────────────────────────────────────── */
 .amici__codici { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--space-md); margin: var(--space-md) 0 var(--space-xs); }
