@@ -201,3 +201,62 @@ export async function cercaGemello(g) {
     link: `https://store.steampowered.com/app/${x.id}/`,
   } : null;
 }
+
+// ── IsThereAnyDeal (chiave ITAD_KEY, docs.isthereanydeal.com) ───────────────
+// Prezzi in euro dei negozi PC per l'Italia, minimo storico in euro, storico dei prezzi Steam.
+// Regole d'uso dell'API: uso personale consentito, dati non modificati (link compresi), citare ITAD.
+const ITAD = 'https://api.isthereanydeal.com';
+export const ITAD_STEAM = 61;   // id del negozio Steam su ITAD (verificato con /service/shops/v1)
+
+async function itad(chiave, percorso, corpo) {
+  const r = await fetch(ITAD + percorso, {
+    method: corpo ? 'POST' : 'GET',
+    headers: { 'ITAD-API-Key': chiave, 'User-Agent': UA, Accept: 'application/json', ...(corpo ? { 'Content-Type': 'application/json' } : {}) },
+    body: corpo ? JSON.stringify(corpo) : undefined,
+  });
+  if (r.status === 429) throw new Error(`ITAD: troppe richieste, riprovare dopo ${r.headers.get('Retry-After') || '?'} s`);
+  if (!r.ok) throw new Error(`ITAD ${percorso.split('?')[0]} ${r.status}`);
+  return r.json();
+}
+
+/** appid Steam → id ITAD (null se ITAD non lo conosce). */
+export async function idItad(chiave, appids) {
+  const fuori = {};
+  for (const lotto of aLotti([...new Set(appids)], 200)) {
+    const r = await itad(chiave, `/lookup/id/shop/${ITAD_STEAM}/v1`, lotto.map((a) => `app/${a}`));
+    for (const a of lotto) fuori[a] = r[`app/${a}`] || null;
+  }
+  return fuori;
+}
+
+/** id ITAD → { migliore, minimo, valuta: 'EUR', fonte: 'itad' }, stessa forma dei dati CheapShark. */
+export async function prezziItad(chiave, ids) {
+  const fuori = {};
+  for (const lotto of aLotti([...new Set(ids)], 200)) {
+    const [prezzi, minimi] = await Promise.all([
+      itad(chiave, '/games/prices/v3?country=IT&vouchers=false', lotto),
+      itad(chiave, '/games/historylow/v1?country=IT', lotto),
+    ]);
+    const basso = new Map((minimi || []).map((m) => [m.id, m.low]));
+    for (const p of prezzi || []) {
+      const d = [...(p.deals || [])].sort((a, b) => a.price.amount - b.price.amount)[0];
+      const low = basso.get(p.id);
+      const minimo = low?.price ? { prezzo: low.price.amount, data: (low.timestamp || '').slice(0, 10), negozio: low.shop?.name || null }
+        : p.historyLow?.all ? { prezzo: p.historyLow.all.amount, data: null, negozio: null } : null;
+      fuori[p.id] = {
+        migliore: d ? {
+          prezzo: d.price.amount, pieno: d.regular?.amount ?? d.price.amount, sconto: d.cut || 0,
+          negozio: d.shop?.name || 'negozio', link: d.url, scade: d.expiry || null,
+        } : null,
+        minimo, valuta: 'EUR', fonte: 'itad',
+      };
+    }
+  }
+  return fuori;
+}
+
+/** Storico dei prezzi Steam in Italia (cambi di prezzo) dal giorno indicato: [{ t, prezzo }]. */
+export async function storicoSteamItad(chiave, id, dal = '2022-12-01T00:00:00Z') {
+  const r = await itad(chiave, `/games/history/v2?id=${encodeURIComponent(id)}&country=IT&shops=${ITAD_STEAM}&since=${encodeURIComponent(dal)}`);
+  return (r || []).filter((x) => x.deal?.price).map((x) => ({ t: x.timestamp, prezzo: x.deal.price.amount }));
+}

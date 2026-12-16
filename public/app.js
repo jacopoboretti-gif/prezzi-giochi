@@ -5,7 +5,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const eur = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
 const usdFmt = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const usd = (x) => '$ ' + usdFmt.format(x);
+const dollari = (x) => '$ ' + usdFmt.format(x);
 const dataBreve = (iso) => new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
 const oraBreve = (iso) => new Date(iso + (iso.length === 16 ? 'Z' : '')).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -216,9 +216,10 @@ function card(g) {
     $('.gioco__fonte', n).remove();
   }
 
-  // PC: offerte fra tutti i negozi ufficiali (CheapShark, dollari)
+  // PC: offerte fra i negozi ufficiali (IsThereAnyDeal in euro, o CheapShark in dollari)
   const cs = g.cheapshark || {};
   const b = cs.migliore, atl = cs.minimo;
+  const usd = cs.valuta === 'EUR' ? (x) => eur.format(x) : dollari;
   const off = $('.offerta', n);
   if (b) {
     off.href = b.link;
@@ -231,7 +232,7 @@ function card(g) {
   }
 
   if (atl) {
-    $('.riga--atl dd', n).append(usd(atl.prezzo), el('small', { text: ` ${dataBreve(atl.data)}` }));
+    $('.riga--atl dd', n).append(usd(atl.prezzo), el('small', { text: [atl.negozio ? ` su ${atl.negozio}` : '', atl.data ? ` ${dataBreve(atl.data)}` : ''].join('') }));
   } else $('.riga--atl', n).remove();
 
   const mv = g.minimo_visto;
@@ -273,7 +274,9 @@ function card(g) {
     if (gp?.sconto > 0) $('.gemello__sconto', gem).textContent = `-${gp.sconto}%`;
     gl.setAttribute('aria-label', `${gm.titolo} su ${altro}: ${gp ? eur.format(gp.prezzo) : 'prezzo non disponibile'} (si apre il negozio)`);
     if (gp && ng) {
-      const diff = Math.round((ng.prezzo - gp.prezzo) * 100) / 100;
+      // Per il PC vale l'offerta migliore in euro (IsThereAnyDeal), non solo Steam
+      const quiPrezzo = !sw && cs.valuta === 'EUR' && b ? Math.min(b.prezzo, ng.prezzo) : ng.prezzo;
+      const diff = Math.round((quiPrezzo - gp.prezzo) * 100) / 100;
       const qui = sw ? 'Switch' : 'PC';
       $('.gemello__confronto', gem).textContent = Math.abs(diff) < 0.5 ? 'Stesso prezzo'
         : diff > 0 ? `Conviene ${altro}: ${eur.format(diff)} in meno` : `Conviene ${qui}: ${eur.format(-diff)} in meno`;

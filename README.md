@@ -2,9 +2,11 @@
 
 Una lista dei giochi da comprare che controlla i prezzi da sola, due volte al giorno.
 
-- **PC**: prezzo in euro del negozio Steam italiano, migliore offerta fra i negozi ufficiali
-  (Steam, GOG, Epic, Humble, Fanatical, Green Man Gaming…, niente key shop) e **minimo storico**
-  di sempre, da [CheapShark](https://www.cheapshark.com/).
+- **PC**: prezzo in euro del negozio Steam italiano, migliore offerta in euro per l'Italia fra i
+  negozi ufficiali (Steam, GOG, Epic, Humble, Fanatical, Green Man Gaming…, niente key shop) e
+  **minimo storico in euro**, da [IsThereAnyDeal](https://isthereanydeal.com/) (serve una chiave
+  gratuita). Senza chiave, o se ITAD non risponde, valgono i dati di
+  [CheapShark](https://www.cheapshark.com/) in dollari del mercato USA.
 - **Nintendo Switch e Switch 2**: prezzo, sconto e data di fine dello sconto dal Nintendo eShop
   italiano. Per Nintendo non c'è una fonte gratuita del minimo storico: vale il minimo visto
   da quando il gioco è in una lista.
@@ -85,6 +87,11 @@ gh secret set PREZZI_URL                       # l'indirizzo del Worker
 npm run nuova-lista -- "Nome"                  # stampa il link personale
 ```
 
+IsThereAnyDeal (consigliato): registra un'app su isthereanydeal.com/apps/my/, poi
+`npx wrangler secret put ITAD_KEY` e, per le prove in locale, la riga `ITAD_KEY=…` in `.dev.vars`.
+Regole d'uso dell'API: uso personale consentito, uso privato oltre il personale solo con il loro
+consenso, dati non modificati, citare IsThereAnyDeal (la pagina lo fa nel piè di pagina).
+
 Avvisi Telegram (facoltativi): `npx wrangler secret put TELEGRAM_BOT_TOKEN`, poi crea la lista con
 la chat nella variabile `TELEGRAM_CHAT`. L'interruttore compare nella pagina solo per le liste
 con una chat.
@@ -94,7 +101,8 @@ In locale: `npm run db:locale`, `npm run nuova-lista -- "Prova" --locale`, `npm 
 
 ## Limiti
 
-- I prezzi CheapShark sono del mercato USA, in dollari: la pagina confronta dollari con dollari.
+- Senza IsThereAnyDeal i prezzi delle offerte PC sono quelli CheapShark del mercato USA, in
+  dollari: la pagina confronta dollari con dollari.
 - Il calendario dei saldi Steam va aggiornato a mano in `src/calendario.js`.
 - GitHub sospende le azioni programmate dopo 60 giorni senza attività nel repository: in quel caso
   si riattivano dalla scheda Actions.

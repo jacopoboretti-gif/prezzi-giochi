@@ -7,7 +7,7 @@ import { fraseStima } from './stima.js';
 
 const fmtData = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', timeZone: 'Europe/Rome' });
 const eur = (x) => x.toFixed(2).replace('.', ',') + ' €';
-const usd = (x) => '$ ' + x.toFixed(2).replace('.', ',');
+const dollari = (x) => '$ ' + x.toFixed(2).replace('.', ',');
 const data = (iso) => fmtData.format(new Date(iso));
 const fmtOra = new Intl.DateTimeFormat('it-IT', { hour: 'numeric', timeZone: 'Europe/Rome' });
 const ora = (iso) => fmtOra.format(new Date(iso));
@@ -22,19 +22,24 @@ function prossimoSaldo(saldi) {
 
 function pc(g, saldi) {
   const s = g.negozio, b = g.cheapshark?.migliore, atl = g.cheapshark?.minimo;
+  const usd = g.cheapshark?.valuta === 'EUR' ? eur : dollari;   // offerte ITAD in euro, CheapShark in dollari
   const inCorso = saldi.in_corso;
+  // Il prezzo migliore oggi in euro: con IsThereAnyDeal è l'offerta migliore fra tutti i negozi.
+  const inEuro = g.cheapshark?.valuta === 'EUR';
+  const top = inEuro && b && (!s || b.prezzo < s.prezzo - 0.005) ? { prezzo: b.prezzo, dove: `su ${b.negozio}` } : s ? { prezzo: s.prezzo, dove: 'su Steam' } : null;
+  const scadenza = inEuro && b?.scade && top?.dove !== 'su Steam' ? ` L'offerta scade il ${data(b.scade)}.` : '';
 
-  if (g.obiettivo && s && s.prezzo <= g.obiettivo) {
-    const pr = saldi.prossimo;
-    if (!inCorso && pr && pr.tra_giorni <= 2 && g.stato !== 'minimo') {
-      return { azione: 'aspetta', breve: 'Obiettivo raggiunto, ma…',
-        motivo: `Costa ${eur(s.prezzo)}, sotto i tuoi ${eur(g.obiettivo)}, ma i ${saldo(pr)} partono ${quando(pr)}: conviene aspettare. Se l'hai già comprato, premi «L'ho comprato»: se scende ti dico come farti rimborsare.` };
-    }
-    return { azione: 'compra', breve: 'Sotto il tuo obiettivo', motivo: `Su Steam costa ${eur(s.prezzo)}, sotto i ${eur(g.obiettivo)} che avevi scelto.` };
-  }
   if (g.stato === 'minimo' && b) {
-    const fine = inCorso ? ` I ${saldo(inCorso)} finiscono il ${data(inCorso.fine)}.` : '';
+    const fine = inCorso ? ` I ${saldo(inCorso)} finiscono il ${data(inCorso.fine)}.` : scadenza;
     return { azione: 'compra', breve: 'Minimo storico', motivo: `${usd(b.prezzo)} su ${b.negozio}: non è mai costato meno.${fine}` };
+  }
+  if (g.obiettivo && top && top.prezzo <= g.obiettivo) {
+    const pr = saldi.prossimo;
+    if (!inCorso && pr && pr.tra_giorni <= 2) {
+      return { azione: 'aspetta', breve: 'Obiettivo raggiunto, ma…',
+        motivo: `${top.dove[0].toUpperCase()}${top.dove.slice(1)} costa ${eur(top.prezzo)}, sotto i tuoi ${eur(g.obiettivo)}, ma i ${saldo(pr)} partono ${quando(pr)}: conviene aspettare. Se l'hai già comprato, premi «L'ho comprato»: se scende ti dico come farti rimborsare.` };
+    }
+    return { azione: 'compra', breve: 'Sotto il tuo obiettivo', motivo: `${top.dove[0].toUpperCase()}${top.dove.slice(1)} costa ${eur(top.prezzo)}, sotto i ${eur(g.obiettivo)} che avevi scelto.${scadenza}` };
   }
   if (g.stato === 'vicino' && b && atl) {
     return { azione: 'compra', breve: 'Ottimo prezzo', motivo: `${usd(b.prezzo)} su ${b.negozio}, appena ${usd(b.prezzo - atl.prezzo)} sopra il minimo storico. Difficile fare molto meglio.` };
@@ -48,19 +53,20 @@ function pc(g, saldi) {
 
   // Stima dai saldi degli anni scorsi (stesso saldo, in euro): la più concreta che c'è.
   const st = g.stima;
-  if (st && s) {
+  if (st && top) {
     const fascia = st.coerente ? 'Probabilmente tornerà lì.'
       : `Probabilmente scenderà fra ${eur(Math.min(...st.anni.map((a) => a.minimo)))} e ${eur(Math.max(...st.anni.map((a) => a.minimo)))}.`;
-    if (s.prezzo <= st.stima + 0.01) {
-      return { azione: 'compra', breve: 'Già al prezzo dei saldi', motivo: `Su Steam costa ${eur(s.prezzo)}. ${fraseStima(st)} Aspettare non dovrebbe farti risparmiare.` };
+    const Dove = top.dove[0].toUpperCase() + top.dove.slice(1);
+    if (top.prezzo <= st.stima + 0.01) {
+      return { azione: 'compra', breve: 'Già al prezzo dei saldi', motivo: `${Dove} costa ${eur(top.prezzo)}. ${fraseStima(st).replace('Ai saldi', 'Su Steam, ai saldi')} Aspettare non dovrebbe farti risparmiare.${scadenza}` };
     }
     if (inCorso) {
-      return { azione: 'valuta', breve: 'Sopra gli anni scorsi', motivo: `Con i saldi in corso costa ${eur(s.prezzo)}. ${fraseStima(st)} Può darsi che quest'anno non scenda di più.` };
+      return { azione: 'valuta', breve: 'Sopra gli anni scorsi', motivo: `Con i saldi in corso ${top.dove} costa ${eur(top.prezzo)}. ${fraseStima(st)} Può darsi che quest'anno non scenda di più.` };
     }
     const p = saldi.prossimo;
     if (p && p.tra_giorni <= 45) {
       return { azione: 'aspetta', breve: p.tra_giorni <= 0 ? 'Saldi da stasera' : p.tra_giorni === 1 ? 'Saldi da domani' : `Saldi tra ${p.tra_giorni} giorni`,
-        motivo: `I ${saldo(p)} partono ${quando(p)}${stima(p)}. Oggi costa ${eur(s.prezzo)}. ${fraseStima(st)} ${fascia}` };
+        motivo: `I ${saldo(p)} partono ${quando(p)}${stima(p)}. Oggi ${top.dove} costa ${eur(top.prezzo)}. ${fraseStima(st)} ${fascia}` };
     }
   }
 
@@ -123,9 +129,11 @@ export function verdetto(g, saldi) {
   }
   // Stesso gioco sull'altra piattaforma, molto più economico: lo si dice.
   const gm = g.gemello, s = g.negozio;
-  if (gm?.negozio && s && s.prezzo - gm.negozio.prezzo >= 0.995) {   // 0,995: 14,99 − 13,99 in virgola mobile fa 0,9999…
+  const b = g.cheapshark?.valuta === 'EUR' ? g.cheapshark.migliore : null;
+  const qui = s ? (b && g.piattaforma === 'steam' ? Math.min(b.prezzo, s.prezzo) : s.prezzo) : null;   // PC: offerta migliore in euro
+  if (gm?.negozio && qui != null && qui - gm.negozio.prezzo >= 0.995) {   // 0,995: 14,99 − 13,99 in virgola mobile fa 0,9999…
     const dove = gm.piattaforma === 'switch' ? 'su Switch' : 'su PC';
-    v.motivo += ` ${dove[0].toUpperCase()}${dove.slice(1)} oggi costa ${eur(gm.negozio.prezzo)}, ${eur(s.prezzo - gm.negozio.prezzo)} in meno.`;
+    v.motivo += ` ${dove[0].toUpperCase()}${dove.slice(1)} oggi costa ${eur(gm.negozio.prezzo)}, ${eur(qui - gm.negozio.prezzo)} in meno.`;
   }
   return v;
 }

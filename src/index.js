@@ -5,6 +5,8 @@
 //   CheapShark        cheapshark.com          migliore offerta fra i negozi ufficiali PC + minimo storico ($, mercato USA).
 //                     CheapShark non accetta richieste dai Worker: i suoi dati li scarica GitHub Actions
 //                     (strumenti/cheapshark.mjs) e li consegna a /api/interno/pc con la CHIAVE_INTERNA.
+//   IsThereAnyDeal    api.isthereanydeal.com  (con ITAD_KEY) offerte PC in euro per l'Italia, minimo storico in euro,
+//                     storico Steam per la stima ai saldi. Se manca o non risponde, valgono i dati CheapShark.
 //   Nintendo eShop IT api.ec.nintendo.com      prezzo in euro, sconto e scadenza (Switch e Switch 2)
 //   Nintendo Europa   searching.nintendo-europe.com  ricerca, schede e numero di giocatori
 // Lo storico in euro lo costruisce il Worker stesso, un punto al giorno.
@@ -16,11 +18,11 @@
 // radar co-op fra liste di amici, guardiano del rimborso (rimborso.js), stima del prezzo ai saldi
 // (stima.js, con lo storico di IsThereAnyDeal), piano acquisti col budget (piano.js).
 
-import { aLotti, cercaGemello, cercaSteam, cercaSwitch, prezziEshop, prezziSteam, scheda } from './fonti.js';
+import { aLotti, cercaGemello, cercaSteam, cercaSwitch, idItad, prezziEshop, prezziItad, prezziSteam, scheda, storicoSteamItad } from './fonti.js';
 import { saldiSteam } from './calendario.js';
 import { verdetto } from './verdetto.js';
 import { guardia, rigaAvvisoRimborso } from './rimborso.js';
-import { stimaSaldo } from './stima.js';
+import { minimiPerStagione, stimaSaldo } from './stima.js';
 import { piano } from './piano.js';
 
 const TOLLERANZA = 0.01;   // $: "minimo storico" se l'offerta è entro un centesimo dal minimo
@@ -29,6 +31,8 @@ const PAUSA_AGGIORNA = 5 * 60 * 1000;   // pulsante Aggiorna: al massimo ogni 5 
 const GEMELLI_PER_GIRO = 8;             // ricerche di gemelli per controllo (limite di richieste del piano gratuito)
 const RICERCA_GEMELLO_OGNI = 30;        // giorni: un gioco senza gemello si ricontrolla (arrivano nuove versioni)
 const TENTATIVI_AMICO = 20;             // codici amico sbagliati al giorno per lista
+const STAGIONI_PER_GIRO = 15;           // storici ITAD per controllo (1 richiesta a gioco; limite 100 ogni 5 minuti)
+const STAGIONI_OGNI = 20;               // giorni: lo storico per stagione si ricalcola (dopo ogni saldo cambia)
 
 // ── utilità ─────────────────────────────────────────────────────────────
 const json = (dati, status = 200) => new Response(JSON.stringify(dati), {
@@ -82,6 +86,50 @@ async function minimiVisti(db, ids) {
   return fuori;
 }
 
+// IsThereAnyDeal: offerte in euro per i giochi Steam. Mai bloccante: se non risponde si usa CheapShark.
+async function offerteItad(env, giochi) {
+  if (!env.ITAD_KEY || !giochi.length) return {};
+  try {
+    const senza = giochi.filter((g) => !g.itad_id);
+    if (senza.length) {
+      const ids = await idItad(env.ITAD_KEY, senza.map((g) => g.codice));
+      const scritture = [];
+      for (const g of senza) {
+        g.itad_id = ids[g.codice] || '';   // '' = cercato, ITAD non lo conosce
+        scritture.push(env.DB.prepare('UPDATE giochi SET itad_id = ? WHERE id = ?').bind(g.itad_id, g.id));
+      }
+      for (const lotto of aLotti(scritture, 50)) await env.DB.batch(lotto);
+    }
+    const conId = giochi.filter((g) => g.itad_id);
+    if (!conId.length) return {};
+    const prezzi = await prezziItad(env.ITAD_KEY, conId.map((g) => g.itad_id));
+    const preso = adesso();
+    return Object.fromEntries(conId.filter((g) => prezzi[g.itad_id]).map((g) => [g.id, { ...prezzi[g.itad_id], preso }]));
+  } catch (e) {
+    console.log('ITAD non disponibile, uso CheapShark:', e.message);
+    return {};
+  }
+}
+
+// Storico per stagione di saldi (stima ai saldi): pochi giochi per volta, i più vecchi prima.
+async function aggiornaStagioni(env, giochi, massimo) {
+  if (!env.ITAD_KEY) return 0;
+  const limite = new Date(Date.now() - STAGIONI_OGNI * 86_400_000).toISOString().slice(0, 10);
+  const da = giochi.filter((g) => g.piattaforma === 'steam' && g.itad_id && (!g.stagioni_preso || g.stagioni_preso < limite))
+    .sort((a, b) => (a.stagioni_preso || '').localeCompare(b.stagioni_preso || '')).slice(0, massimo);
+  let fatti = 0;
+  for (const g of da) {
+    try {
+      const punti = await storicoSteamItad(env.ITAD_KEY, g.itad_id);
+      const st = minimiPerStagione(punti);
+      await env.DB.prepare('UPDATE giochi SET stagioni = ?, stagioni_preso = ? WHERE id = ?')
+        .bind(st ? JSON.stringify(st) : null, oggi(), g.id).run();
+      fatti++;
+    } catch (e) { console.log('storico ITAD non preso per', g.titolo, e.message); break; }   // limite raggiunto: si riprende al giro dopo
+  }
+  return fatti;
+}
+
 // Cerca il gemello (stesso gioco sull'altra piattaforma) per i giochi che non l'hanno ancora cercato.
 async function cercaGemelli(db, giochi, massimo) {
   const limite = new Date(Date.now() - RICERCA_GEMELLO_OGNI * 86_400_000).toISOString().slice(0, 10);
@@ -107,9 +155,10 @@ async function aggiornaGiochi(env, giochi, { giroAvvisi = false, gemelli = 2 } =
     const gm = leggiJson(g.gemello);
     if (gm) (gm.piattaforma === 'steam' ? steamIds : swIds).push(gm.codice);
   }
-  const [pSteam, pSw] = await Promise.all([
+  const [pSteam, pSw, pItad] = await Promise.all([
     steamIds.length ? prezziSteam(steamIds) : {},
     swIds.length ? prezziEshop(swIds) : {},
+    offerteItad(env, giochi.filter((g) => g.piattaforma === 'steam')),
   ]);
   const prezzo = (p, c) => (p === 'steam' ? pSteam[c] : pSw[c]) ?? null;
 
@@ -117,7 +166,8 @@ async function aggiornaGiochi(env, giochi, { giroAvvisi = false, gemelli = 2 } =
   const scritture = [];
   for (const g of giochi) {
     g._negozio = prezzo(g.piattaforma, g.codice);
-    g._cs = g.piattaforma === 'steam' ? leggiJson(g.pc) : null;
+    // Offerte PC: IsThereAnyDeal (euro, Italia) se disponibile, altrimenti CheapShark (dollari, USA).
+    g._cs = g.piattaforma === 'steam' ? (pItad[g.id] || leggiJson(g.pc)) : null;
     const gm = leggiJson(g.gemello);
     g._gemelloPrezzo = gm ? prezzo(gm.piattaforma, gm.codice) : null;
     scritture.push(db.prepare(
@@ -125,7 +175,7 @@ async function aggiornaGiochi(env, giochi, { giroAvvisi = false, gemelli = 2 } =
        ON CONFLICT (gioco_id, d) DO UPDATE SET
          eur = CASE WHEN excluded.eur IS NULL THEN eur WHEN eur IS NULL THEN excluded.eur ELSE MIN(eur, excluded.eur) END,
          usd = CASE WHEN excluded.usd IS NULL THEN usd WHEN usd IS NULL THEN excluded.usd ELSE MIN(usd, excluded.usd) END`,
-    ).bind(g.id, giorno, g._negozio?.prezzo ?? null, g._cs?.migliore?.prezzo ?? null));
+    ).bind(g.id, giorno, g._negozio?.prezzo ?? null, g._cs?.valuta === 'EUR' ? null : (g._cs?.migliore?.prezzo ?? null)));
   }
   for (const lotto of aLotti(scritture, 50)) await db.batch(lotto);
 
@@ -162,7 +212,8 @@ function righeAvviso(c, obiettivo, amici) {
   const conAmici = amici?.length ? ` 👥 Lo vuole anche ${amici.join(' e ')}: compratelo insieme!` : '';
   if (c.stato === 'minimo' && c.prima.stato !== 'minimo' && c.dopo.cheapshark?.migliore) {
     const b = c.dopo.cheapshark.migliore;
-    righe.push(`🟢 ${t}: minimo storico! ${usd(b.prezzo)} su ${b.negozio} (-${b.sconto}%)${conAmici}`);
+    const soldi = c.dopo.cheapshark.valuta === 'EUR' ? eur : usd;
+    righe.push(`🟢 ${t}: minimo storico! ${soldi(b.prezzo)} su ${b.negozio} (-${b.sconto}%)${conAmici}`);
   } else if (s && pp != null && s.prezzo < pp) {
     const visto = c.stato === 'visto' ? ' — il più basso visto finora' : '';
     righe.push(`⬇️ ${t} su ${dove}: ${eur(s.prezzo)} (era ${eur(pp)}, -${s.sconto}%)${visto}${c.stato === 'visto' ? conAmici : ''}`);
@@ -386,6 +437,7 @@ async function api(request, env, url) {
     if (!r.meta.changes) return errore(409, `${g.titolo} è già nella lista`);
     if (!g.aggiornato) {
       try { await aggiornaGiochi(env, [g], { gemelli: 1 }); } catch (e) { console.log('primo prezzo non riuscito', e.message); }
+      try { await aggiornaStagioni(env, [g], 1); } catch (e) { console.log('storico non preso', e.message); }
     }
     return json(await statoLista(env, l));
   }
@@ -540,11 +592,12 @@ async function giro(env, origine) {
     'SELECT * FROM giochi WHERE id IN (SELECT DISTINCT gioco_id FROM seguiti)',
   ).all();
   const cambi = await aggiornaGiochi(env, results, { giroAvvisi: true, gemelli: GEMELLI_PER_GIRO });
+  const stagioni = await aggiornaStagioni(env, results, STAGIONI_PER_GIRO);
   await env.DB.prepare("INSERT OR REPLACE INTO meta (chiave, valore) VALUES ('ultimo_giro', ?)").bind(adesso()).run();
   // Pulizia: tentativi di codici amico dei giorni passati
   await env.DB.prepare("DELETE FROM meta WHERE chiave LIKE 'amico:%' AND chiave NOT LIKE ?").bind(`%:${oggi()}`).run();
   await mandaAvvisi(env, cambi, origine);
-  console.log(`giro: ${results.length} giochi aggiornati`);
+  console.log(`giro: ${results.length} giochi aggiornati${env.ITAD_KEY ? `, ${stagioni} storici ITAD` : ''}`);
 }
 
 export default {

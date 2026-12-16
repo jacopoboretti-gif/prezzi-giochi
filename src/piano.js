@@ -16,9 +16,16 @@ const tondo = (x) => Math.round(x * 100) / 100;
 const eur = (x) => x.toFixed(2).replace('.', ',') + ' €';
 const TAPPE_SALDI = 4;
 
+/** Prezzo migliore di oggi in euro: con IsThereAnyDeal è l'offerta migliore fra i negozi PC. */
+export function prezzoOggi(g) {
+  const s = g.negozio?.prezzo, b = g.cheapshark;
+  if (b?.valuta === 'EUR' && b.migliore && (s == null || b.migliore.prezzo < s - 0.005)) return { prezzo: b.migliore.prezzo, negozio: b.migliore.negozio };
+  return s == null ? null : { prezzo: s, negozio: g.piattaforma === 'switch' ? 'eShop' : 'Steam' };
+}
+
 /** Prezzo che ci si può aspettare ai saldi, con la fonte. Mai più alto del prezzo di oggi. */
 export function prezzoAiSaldi(g, saldo) {
-  const ora = g.negozio?.prezzo;
+  const ora = prezzoOggi(g)?.prezzo;
   if (ora == null) return null;
   const s = stimaSaldo(g.stagioni, saldo);
   if (s) return { prezzo: Math.min(ora, s.stima), fonte: 'storico', coerente: s.coerente };
@@ -51,8 +58,8 @@ export function piano(giochi, { budget = null, spesoMese = 0, adesso = Date.now(
   const resto = (mese) => (budget == null ? Infinity : budget - (mese === meseOra ? spesoMese : 0) - (usato[mese] || 0));
   const prendi = (t, voce) => { t.giochi.push(voce); usato[t.mese] = tondo((usato[t.mese] || 0) + voce.prezzo); };
 
-  const daPianificare = giochi.filter((g) => !g.comprato && g.negozio?.prezzo != null && g.verdetto);
-  const risparmioAtteso = (g) => (g.piattaforma === 'steam' && prossimi[0] ? g.negozio.prezzo - (prezzoAiSaldi(g, prossimi[0])?.prezzo ?? g.negozio.prezzo) : 0);
+  const daPianificare = giochi.filter((g) => !g.comprato && prezzoOggi(g) && g.verdetto);
+  const risparmioAtteso = (g) => (g.piattaforma === 'steam' && prossimi[0] ? prezzoOggi(g).prezzo - (prezzoAiSaldi(g, prossimi[0])?.prezzo ?? prezzoOggi(g).prezzo) : 0);
   daPianificare.sort((a, b) => (b.priorita || 0) - (a.priorita || 0)
     || (b.amici?.length || 0) - (a.amici?.length || 0)
     || (a.verdetto.azione === 'compra' ? 0 : 1) - (b.verdetto.azione === 'compra' ? 0 : 1)
@@ -61,7 +68,8 @@ export function piano(giochi, { budget = null, spesoMese = 0, adesso = Date.now(
   const quandoScende = [], fuori = [];
   let risparmio = 0;
   for (const g of daPianificare) {
-    const ora = g.negozio.prezzo;
+    const oggiP = prezzoOggi(g);
+    const ora = oggiP.prezzo;
     const base = { id: g.id, titolo: g.titolo, immagine: g.immagine, piattaforma: g.piattaforma, prezzo_ora: ora, priorita: !!g.priorita, amici: g.amici || [] };
     const switchFermo = g.piattaforma === 'switch' && g.verdetto.azione !== 'compra';
     if (switchFermo) { quandoScende.push({ ...base, prezzo: ora, motivo: g.verdetto.breve }); continue; }
@@ -81,7 +89,7 @@ export function piano(giochi, { budget = null, spesoMese = 0, adesso = Date.now(
       if (c.prezzo <= resto(c.t.mese) + 0.005) {
         const motivo = c.fonte === 'storico' ? `come ai saldi degli anni scorsi${c.coerente ? '' : ' (stima indicativa)'}`
           : c.fonte === 'minimo' ? 'se torna al minimo storico'
-            : c.t.chiave === 'adesso' ? g.verdetto.breve : 'nessun ribasso previsto';
+            : c.t.chiave === 'adesso' ? `${g.verdetto.breve}${oggiP.negozio !== 'Steam' && oggiP.negozio !== 'eShop' ? ` · su ${oggiP.negozio}` : ''}` : 'nessun ribasso previsto';
         prendi(c.t, { ...base, prezzo: c.prezzo, stimato: c.fonte !== 'oggi', fonte: c.fonte,
           motivo: slittato ? `${motivo} · spostato: prima non c'era budget` : motivo });
         risparmio += Math.max(0, ora - c.prezzo);
