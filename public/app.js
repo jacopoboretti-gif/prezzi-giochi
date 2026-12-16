@@ -10,8 +10,9 @@ const dataBreve = (iso) => new Date(iso).toLocaleDateString('it-IT', { day: 'num
 const oraBreve = (iso) => new Date(iso + (iso.length === 16 ? 'Z' : '')).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 const ORDINE_STATO = { minimo: 0, visto: 1, vicino: 2, sconto: 3, pieno: 4, attesa: 5 };
-const ORDINE_AZIONE = { compra: 0, valuta: 1, aspetta: 2 };
-const NOMI_AZIONE = { compra: 'Compra', aspetta: 'Aspetta', valuta: 'Valuta tu' };
+const ORDINE_AZIONE = { rimborso: -1, compra: 0, valuta: 1, aspetta: 2, comprato: 8 };
+const NOMI_AZIONE = { compra: 'Compra', aspetta: 'Aspetta', valuta: 'Valuta tu', rimborso: 'Rimborso', comprato: 'Comprato' };
+const oggiRoma = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
 const dataLunga = (iso) => new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', timeZone: 'Europe/Rome' });
 const NOMI_STATO = { minimo: 'Minimo storico', visto: 'Minimo visto', vicino: 'Vicino al minimo', sconto: 'In offerta', pieno: 'Prezzo pieno', attesa: 'In attesa' };
 const CHIAVE = 'prezzi-giochi:link';
@@ -65,10 +66,21 @@ function mostraSenzaLink() {
 // ── RIEPILOGO IN CIMA ────────────────────────────────────────
 function riepilogo() {
   const g = dati.giochi;
+  const daComprare = g.filter((x) => !x.comprato);
   $('#n-seguiti').textContent = g.length;
-  $('#n-compra').textContent = g.filter((x) => x.verdetto?.azione === 'compra').length;
-  $('#n-sconto').textContent = g.filter((x) => x.stato !== 'pieno' && x.stato !== 'attesa').length;
-  const risparmio = g.reduce((s, x) => s + (x.negozio ? x.negozio.pieno - x.negozio.prezzo : 0), 0);
+  $('#n-compra').textContent = daComprare.filter((x) => x.verdetto?.azione === 'compra').length;
+  $('#n-sconto').textContent = daComprare.filter((x) => x.stato !== 'pieno' && x.stato !== 'attesa').length;
+  const risparmio = daComprare.reduce((s, x) => s + (x.negozio ? x.negozio.pieno - x.negozio.prezzo : 0), 0);
+
+  // Guardiano del rimborso: giochi comprati che sono scesi di prezzo
+  const rimb = g.filter((x) => x.comprato?.rimborso);
+  $('#banner-rimborso').hidden = !rimb.length;
+  if (rimb.length) {
+    const tot = rimb.reduce((s, x) => s + x.comprato.calo, 0);
+    $('#banner-rimborso-testo').textContent = rimb.length === 1
+      ? `💸 ${rimb[0].titolo} è sceso di ${eur.format(rimb[0].comprato.calo)} da quando l'hai comprato: puoi ancora chiedere il rimborso e ricomprarlo.`
+      : `💸 ${rimb.length} giochi che hai comprato sono scesi di prezzo (${eur.format(tot)} in tutto): puoi ancora chiedere il rimborso e ricomprarli.`;
+  }
   $('#n-risparmio').textContent = eur.format(risparmio);
 
   if (dati.lista?.nome) $('#saluto').textContent = `I giochi di ${dati.lista.nome},`;
@@ -159,6 +171,21 @@ function card(g) {
   const chips = $('.gioco__chips', n);
   if (g.gruppo?.multi) chips.append(el('li', { class: 'chip' + (g.gruppo.coop ? ' chip--coop' : ''), text: g.gruppo.etichetta }));
   if (g.amici?.length) chips.append(el('li', { class: 'chip chip--amici', text: `👥 anche ${g.amici.join(', ')}` }));
+  if (g.amici_hanno?.length) chips.append(el('li', { class: 'chip chip--ha', text: `✓ ce l'ha ${g.amici_hanno.join(', ')}` }));
+
+  // Priorità per il piano acquisti
+  const pri = $('.priorita', n);
+  pri.setAttribute('aria-pressed', String(!!g.priorita));
+  pri.setAttribute('aria-label', `${g.priorita ? 'Togli la priorità a' : 'Dai la priorità a'} ${g.titolo}`);
+  pri.title = g.priorita ? 'Priorità: nel piano viene prima' : 'Dai la priorità nel piano acquisti';
+  pri.addEventListener('click', async () => {
+    try {
+      dati = await api(`/api/giochi/${g.id}`, { method: 'PATCH', body: JSON.stringify({ priorita: !g.priorita }) });
+      avviso(g.priorita ? `${g.titolo}: priorità tolta` : `${g.titolo}: priorità nel piano acquisti`);
+      disegna();
+    } catch (err) { avviso(err.message, true); }
+  });
+  if (g.comprato) n.classList.add('is-comprato');
   if (!chips.children.length) chips.remove();
 
   // Verdetto: compra o aspetta, con il motivo
@@ -292,6 +319,41 @@ function card(g) {
     } catch (err) { avviso(err.message, true); }
   });
 
+  // Acquisto: guardiano del rimborso
+  const acq = $('.acquisto', n), ann = $('.acquisto__annulla', n);
+  if (g.comprato) {
+    acq.remove();
+    $('.obiettivo', n).remove();
+    ann.hidden = false;
+    ann.setAttribute('aria-label', `${g.titolo}: non l'ho comprato, torna nella lista dei desideri`);
+    ann.addEventListener('click', async () => {
+      try {
+        dati = await api(`/api/giochi/${g.id}`, { method: 'PATCH', body: JSON.stringify({ comprato: null }) });
+        avviso(`${g.titolo} torna tra i giochi da comprare`);
+        disegna();
+      } catch (err) { avviso(err.message, true); }
+    });
+  } else {
+    ann.remove();
+    $('summary', acq).setAttribute('aria-label', `L'ho comprato: ${g.titolo}`);
+    const f = $('.acquisto__form', acq);
+    f.prezzo.value = ng ? ng.prezzo.toFixed(2) : '';
+    f.il.value = oggiRoma();
+    f.il.max = oggiRoma();
+    f.il.min = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+    if (sw) $('.acquisto__dove', f).remove();
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        dati = await api(`/api/giochi/${g.id}`, { method: 'PATCH', body: JSON.stringify({
+          comprato: { prezzo: +f.prezzo.value, il: f.il.value, dove: sw ? 'eshop' : f.dove.value },
+        }) });
+        avviso(sw ? `${g.titolo} segnato come comprato` : `${g.titolo} segnato come comprato: per 14 giorni ti avviso se su Steam scende`);
+        disegna();
+      } catch (err) { avviso(err.message, true); }
+    });
+  }
+
   const togli = $('.btn--togli', n);
   togli.setAttribute('aria-label', `Togli ${g.titolo} dalla lista`);
   togli.addEventListener('click', async () => {
@@ -326,12 +388,14 @@ function disegna() {
     .filter((g) => piatt === 'tutte' || g.piattaforma === piatt)
     .filter((g) => filtro === 'tutti'
       || (filtro === 'compra' && g.verdetto?.azione === 'compra')
+      || (filtro === 'comprati' && g.comprato)
       || (filtro === 'minimo' && ['minimo', 'visto', 'vicino'].includes(g.stato))
       || (filtro === 'sconto' && g.stato !== 'pieno' && g.stato !== 'attesa')
       || (filtro === 'pieno' && g.stato === 'pieno'))
     .sort(ordina);
   griglia.replaceChildren(...visibili.map(card));
   disegnaAmici();
+  disegnaPiano();
   if (!tutti.length) {
     griglia.append(el('div', { class: 'vuoto' },
       el('strong', { text: 'La lista è vuota' }),
@@ -402,6 +466,72 @@ async function segui(r, btn, li, esito = '#cerca-esito') {
   }
 }
 
+// ── PIANO ACQUISTI ───────────────────────────────────────────
+function rigaPiano(x) {
+  const piatt = x.piattaforma === 'switch' ? 'Switch' : 'PC';
+  const extra = [x.priorita ? '★ priorità' : null, x.amici?.length ? `👥 con ${x.amici.join(', ')}` : null, x.motivo].filter(Boolean).join(' · ');
+  return el('li', { class: 'riga-amico riga-piano' },
+    x.immagine ? el('img', { src: x.immagine, alt: '', loading: 'lazy', width: '92', height: '43' }) : el('span', { class: 'riga-amico__vuota' }),
+    el('span', { class: 'riga-amico__nome', text: x.titolo },
+      el('span', { class: 'riga-amico__info', text: `${piatt} · ${extra}` })),
+    el('strong', { class: 'riga-piano__prezzo' + (x.stimato ? ' is-stima' : ''), text: (x.stimato ? '≈ ' : '') + eur.format(x.prezzo) }));
+}
+
+function disegnaPiano() {
+  const pn = dati.piano;
+  const box = $('#piano-contenuto');
+  const b = dati.lista?.budget;
+  const inp = $('#budget-mese');
+  if (document.activeElement !== inp) inp.value = b ?? '';
+  $('#budget-togli').hidden = b == null;
+  if (!pn) { box.replaceChildren(); return; }
+  const parti = [];
+
+  if (b != null) {
+    const m = pn.mesi[pn.mese_corrente];
+    const usato = (m?.speso || 0) + (m?.pianificato || 0);
+    const quota = Math.min(1, usato / b);
+    const barra = el('div', { class: 'budget-barra', role: 'img', 'aria-label': `Questo mese: ${eur.format(usato)} su ${eur.format(b)}` },
+      el('span', { class: 'budget-barra__speso' }), el('span', { class: 'budget-barra__piano' }));
+    barra.firstChild.style.width = `${Math.min(1, (m?.speso || 0) / b) * 100}%`;
+    barra.lastChild.style.width = `${quota * 100}%`;
+    parti.push(el('div', { class: 'budget-mese' },
+      el('p', { text: `${m?.nome ? m.nome[0].toUpperCase() + m.nome.slice(1) : 'Questo mese'}: ${eur.format(m?.speso || 0)} già spesi + ${eur.format(m?.pianificato || 0)} nel piano, su ${eur.format(b)}.` }),
+      barra));
+  }
+  if (pn.risparmio > 0) {
+    parti.push(el('p', { class: 'piano__risparmio', text: `Seguendo il piano risparmi circa ${eur.format(pn.risparmio)} rispetto a comprare tutto oggi.` }));
+  }
+  for (const t of pn.tappe) {
+    const mese = pn.mesi[t.mese];
+    const conto = b != null && t.chiave !== 'adesso' ? ` · ${mese.nome}: ${eur.format(mese.pianificato)} su ${eur.format(b)}` : '';
+    parti.push(el('article', { class: 'tappa' + (t.chiave === 'adesso' ? ' tappa--adesso' : '') },
+      el('header', { class: 'tappa__testa' },
+        el('h3', { class: 'tappa__titolo', text: t.titolo }),
+        el('span', { class: 'tappa__quando', text: `${t.quando}${t.stimato ? ' (data stimata)' : ''}${conto}` }),
+        el('strong', { class: 'tappa__totale', text: eur.format(t.totale) })),
+      el('ul', { class: 'righe-amico' }, ...t.giochi.map(rigaPiano))));
+  }
+  if (pn.quando_scende.length) {
+    parti.push(el('article', { class: 'tappa tappa--attesa' },
+      el('header', { class: 'tappa__testa' },
+        el('h3', { class: 'tappa__titolo', text: 'Switch: quando scende' }),
+        el('span', { class: 'tappa__quando', text: 'Nintendo non annuncia i saldi: ti avviso io' })),
+      el('ul', { class: 'righe-amico' }, ...pn.quando_scende.map(rigaPiano))));
+  }
+  if (pn.fuori.length) {
+    parti.push(el('article', { class: 'tappa tappa--fuori' },
+      el('header', { class: 'tappa__testa' },
+        el('h3', { class: 'tappa__titolo', text: 'Fuori budget' }),
+        el('span', { class: 'tappa__quando', text: 'alza il budget o dai la priorità a questi' })),
+      el('ul', { class: 'righe-amico' }, ...pn.fuori.map(rigaPiano))));
+  }
+  if (!pn.tappe.length && !pn.quando_scende.length && !pn.fuori.length) {
+    parti.push(el('div', { class: 'vuoto', text: 'Il piano si riempie quando ci sono giochi da comprare nella lista.' }));
+  }
+  box.replaceChildren(...parti);
+}
+
 // ── AMICI: RADAR CO-OP ───────────────────────────────────────
 function rigaGioco(g, extra) {
   const sw = g.piattaforma === 'switch';
@@ -449,6 +579,7 @@ function disegnaAmici() {
     const listaComuni = comuni.length
       ? el('ul', { class: 'righe-amico' }, ...comuni.map((g) => {
         const v = g.verdetto;
+        if (a.hanno?.includes(g.id)) return rigaGioco(g, el('span', { class: 'mini-verdetto mini-verdetto--ha', text: `${a.nome} ce l'ha già` }));
         return rigaGioco(g, v ? el('span', { class: `mini-verdetto mini-verdetto--${v.azione}`, text: `${NOMI_AZIONE[v.azione]} · ${v.breve}` }) : null);
       }))
       : el('p', { class: 'nota', text: 'Ancora nessun gioco in comune.' });
@@ -459,7 +590,9 @@ function disegnaAmici() {
         const btn = el('button', { type: 'button', class: 'btn btn--ghost btn--piccolo', text: '+ Segui' });
         btn.setAttribute('aria-label', `Segui anche tu ${g.titolo}`);
         btn.addEventListener('click', () => segui(g, btn, null, '#amici-esito'));
-        return rigaGioco(g, btn);
+        const riga = rigaGioco(g, btn);
+        if (g.ce_l_ha) $('.riga-amico__info', riga).append(` · ${a.nome} ce l'ha già: ti basta la tua copia`);
+        return riga;
       }))
       : el('p', { class: 'nota', text: `Nella lista di ${a.nome} non ci sono altri giochi multigiocatore.` });
 
@@ -507,6 +640,29 @@ document.addEventListener('DOMContentLoaded', async () => {
       dati = await api('/api/impostazioni', { method: 'POST', body: JSON.stringify({ avvisi: e.target.checked }) });
       riepilogo();
     } catch { e.target.checked = !e.target.checked; }
+  });
+  $('#budget').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = $('#budget-mese').value;
+    try {
+      dati = await api('/api/impostazioni', { method: 'POST', body: JSON.stringify({ budget: v === '' ? null : +v }) });
+      $('#piano-esito').textContent = v === '' ? 'Piano senza limite di spesa.' : `Budget salvato: ${eur.format(+v)} al mese.`;
+      disegna();
+    } catch (err) { $('#piano-esito').textContent = err.message; }
+  });
+  $('#budget-togli').addEventListener('click', async () => {
+    try {
+      dati = await api('/api/impostazioni', { method: 'POST', body: JSON.stringify({ budget: null }) });
+      $('#piano-esito').textContent = 'Piano senza limite di spesa.';
+      disegna();
+      $('#budget-mese').focus();
+    } catch (err) { $('#piano-esito').textContent = err.message; }
+  });
+  $('#vedi-rimborsi').addEventListener('click', () => {
+    filtro = 'comprati';
+    $$('.filtro').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filtro === filtro)));
+    disegna();
+    $('#titolo-lista').focus();
   });
   $('#collega').addEventListener('submit', async (e) => {
     e.preventDefault();

@@ -1,6 +1,9 @@
 // "Compra o aspetta?": un verdetto in parole per ogni gioco, con il motivo.
 // Usa solo dati veri: minimo storico (CheapShark, PC), minimo visto (storico proprio),
-// date ufficiali dei saldi Steam, scadenza dello sconto eShop, prezzo obiettivo.
+// date ufficiali dei saldi Steam, scadenza dello sconto eShop, prezzo obiettivo,
+// e (se c'è lo storico di IsThereAnyDeal) il prezzo raggiunto ai saldi degli anni scorsi.
+
+import { fraseStima } from './stima.js';
 
 const fmtData = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', timeZone: 'Europe/Rome' });
 const eur = (x) => x.toFixed(2).replace('.', ',') + ' €';
@@ -22,6 +25,11 @@ function pc(g, saldi) {
   const inCorso = saldi.in_corso;
 
   if (g.obiettivo && s && s.prezzo <= g.obiettivo) {
+    const pr = saldi.prossimo;
+    if (!inCorso && pr && pr.tra_giorni <= 2 && g.stato !== 'minimo') {
+      return { azione: 'aspetta', breve: 'Obiettivo raggiunto, ma…',
+        motivo: `Costa ${eur(s.prezzo)}, sotto i tuoi ${eur(g.obiettivo)}, ma i ${saldo(pr)} partono ${quando(pr)}: conviene aspettare. Se l'hai già comprato, premi «L'ho comprato»: se scende ti dico come farti rimborsare.` };
+    }
     return { azione: 'compra', breve: 'Sotto il tuo obiettivo', motivo: `Su Steam costa ${eur(s.prezzo)}, sotto i ${eur(g.obiettivo)} che avevi scelto.` };
   }
   if (g.stato === 'minimo' && b) {
@@ -37,6 +45,24 @@ function pc(g, saldi) {
   const oggi = b?.prezzo ?? s.prezzo;
   const sopra = atl && atl.prezzo > 0 ? Math.round(((oggi - atl.prezzo) / atl.prezzo) * 100) : null;  // % sopra il minimo
   const meno = atl && oggi > 0 ? Math.round(((oggi - atl.prezzo) / oggi) * 100) : null;               // il minimo costa il X% in meno
+
+  // Stima dai saldi degli anni scorsi (stesso saldo, in euro): la più concreta che c'è.
+  const st = g.stima;
+  if (st && s) {
+    const fascia = st.coerente ? 'Probabilmente tornerà lì.'
+      : `Probabilmente scenderà fra ${eur(Math.min(...st.anni.map((a) => a.minimo)))} e ${eur(Math.max(...st.anni.map((a) => a.minimo)))}.`;
+    if (s.prezzo <= st.stima + 0.01) {
+      return { azione: 'compra', breve: 'Già al prezzo dei saldi', motivo: `Su Steam costa ${eur(s.prezzo)}. ${fraseStima(st)} Aspettare non dovrebbe farti risparmiare.` };
+    }
+    if (inCorso) {
+      return { azione: 'valuta', breve: 'Sopra gli anni scorsi', motivo: `Con i saldi in corso costa ${eur(s.prezzo)}. ${fraseStima(st)} Può darsi che quest'anno non scenda di più.` };
+    }
+    const p = saldi.prossimo;
+    if (p && p.tra_giorni <= 45) {
+      return { azione: 'aspetta', breve: p.tra_giorni <= 0 ? 'Saldi da stasera' : p.tra_giorni === 1 ? 'Saldi da domani' : `Saldi tra ${p.tra_giorni} giorni`,
+        motivo: `I ${saldo(p)} partono ${quando(p)}${stima(p)}. Oggi costa ${eur(s.prezzo)}. ${fraseStima(st)} ${fascia}` };
+    }
+  }
 
   if (inCorso) {
     if (atl) {
@@ -85,8 +111,16 @@ function nintendo(g) {
 
 /** g: gioco come lo vede la pagina (negozio, cheapshark, stato, minimo_visto, obiettivo, gemello). */
 export function verdetto(g, saldi) {
+  // Già comprato: parla il guardiano del rimborso.
+  if (g.comprato) {
+    return { azione: g.comprato.rimborso ? 'rimborso' : 'comprato', breve: g.comprato.breve, motivo: g.comprato.motivo };
+  }
   if (g.stato === 'attesa') return { azione: 'valuta', breve: 'Prezzi in arrivo', motivo: 'Il primo controllo è in corso.' };
   const v = g.piattaforma === 'switch' ? nintendo(g) : pc(g, saldi);
+  // Co-op: un amico ce l'ha già, quindi la tua copia basta per giocare insieme.
+  if (g.gruppo?.multi && g.amici_hanno?.length) {
+    v.motivo += ` ${g.amici_hanno.join(' e ')} ce l'ha già: con la tua copia potete giocare insieme subito.`;
+  }
   // Stesso gioco sull'altra piattaforma, molto più economico: lo si dice.
   const gm = g.gemello, s = g.negozio;
   if (gm?.negozio && s && s.prezzo - gm.negozio.prezzo >= 0.995) {   // 0,995: 14,99 − 13,99 in virgola mobile fa 0,9999…

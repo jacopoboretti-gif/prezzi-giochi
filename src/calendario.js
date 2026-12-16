@@ -3,11 +3,11 @@
 // Da aggiornare quando Valve pubblica il calendario del secondo semestre 2027 (di solito a gennaio).
 // "stimato: true" = date non ancora annunciate, ricavate dagli anni precedenti: la pagina lo dice.
 export const SALDI_STEAM = [
-  { nome: 'Saldi invernali', inizio: '2026-12-17T18:00:00Z', fine: '2027-01-04T18:00:00Z' },
-  { nome: 'Saldi di primavera', inizio: '2027-03-18T17:00:00Z', fine: '2027-03-25T17:00:00Z' },
-  { nome: 'Saldi estivi', inizio: '2027-06-24T17:00:00Z', fine: '2027-07-08T17:00:00Z' },
-  { nome: 'Saldi autunnali', inizio: '2027-09-30T17:00:00Z', fine: '2027-10-07T17:00:00Z', stimato: true },
-  { nome: 'Saldi invernali', inizio: '2027-12-16T18:00:00Z', fine: '2028-01-03T18:00:00Z', stimato: true },
+  { nome: 'Saldi invernali', stagione: 'inverno', inizio: '2026-12-17T18:00:00Z', fine: '2027-01-04T18:00:00Z' },
+  { nome: 'Saldi di primavera', stagione: 'primavera', inizio: '2027-03-18T17:00:00Z', fine: '2027-03-25T17:00:00Z' },
+  { nome: 'Saldi estivi', stagione: 'estate', inizio: '2027-06-24T17:00:00Z', fine: '2027-07-08T17:00:00Z' },
+  { nome: 'Saldi autunnali', stagione: 'autunno', inizio: '2027-09-30T17:00:00Z', fine: '2027-10-07T17:00:00Z', stimato: true },
+  { nome: 'Saldi invernali', stagione: 'inverno', inizio: '2027-12-16T18:00:00Z', fine: '2028-01-03T18:00:00Z', stimato: true },
 ];
 
 /** Saldo in corso adesso (o null) e il prossimo saldo che non è ancora iniziato. */

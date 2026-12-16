@@ -23,7 +23,24 @@ Tre cose in più rispetto ai soliti siti di prezzi:
 - **Radar co-op fra amici.** Ogni lista ha un codice amico (`XXXX-XXXX`). Due liste collegate
   vedono i giochi che vogliono tutti e due, i giochi multigiocatore dell'altro (da Steam e
   Nintendo), e l'avviso Telegram dice «lo vuole anche Marco: compratelo insieme». Un amico vede
-  solo i giochi in comune e quelli multigiocatore, non il resto della lista.
+  solo i giochi in comune e quelli multigiocatore, non il resto della lista. Se l'amico un gioco
+  multigiocatore ce l'ha già, il verdetto lo dice: basta la tua copia per giocare insieme.
+
+E altre tre che non abbiamo trovato altrove:
+
+- **Guardiano del rimborso.** «L'ho comprato» con prezzo e data: per 14 giorni il gioco resta
+  sorvegliato e, se su Steam scende, arriva l'avviso. Steam rimborsa entro 14 giorni con meno di
+  2 ore di gioco, e Valve scrive che rimborsare per ricomprare ai saldi non è un abuso
+  ([politica dei rimborsi](https://store.steampowered.com/steam_refunds)). L'eShop di norma non
+  rimborsa, e la pagina lo dice.
+- **Quanto costerà ai saldi.** Dallo storico dei prezzi (IsThereAnyDeal, con chiave) si guarda il
+  prezzo più basso raggiunto nella stessa stagione di saldi degli anni scorsi, con finestre larghe
+  perché le date passate non coincidono in tutte le fonti (`src/stima.js`). Se oggi costa già
+  quanto ai saldi, il verdetto dice di comprare.
+- **Piano acquisti col budget.** Budget mensile, priorità ★ per gioco: il piano dice cosa comprare
+  adesso e cosa a quali saldi, prima le priorità e i giochi che vuole anche un amico; quando il
+  budget di un mese finisce il gioco slitta ai saldi successivi (`src/piano.js`). Gli acquisti
+  segnati contano nella spesa del mese.
 
 Gira su Cloudflare Workers (piano gratuito) con un database D1. Nessuna libreria nella pagina:
 HTML, CSS e JavaScript scritti a mano.
@@ -36,6 +53,9 @@ src/index.js            Worker: API della pagina + controllo programmato (9:00 e
 src/fonti.js            Steam e Nintendo: prezzi, ricerca, schede, giochi gemelli, modalità multigiocatore
 src/verdetto.js         il consiglio «compra o aspetta»
 src/calendario.js       date dei saldi Steam (da aggiornare quando Valve ne annuncia di nuove)
+src/rimborso.js         guardiano del rimborso
+src/stima.js            minimi passati per stagione di saldi e stima
+src/piano.js            piano acquisti col budget
 migrations/             schema del database D1
 strumenti/
   nuova-lista.mjs       crea una lista e stampa il suo link personale

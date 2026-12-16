@@ -13,11 +13,15 @@
 // nell'intestazione Authorization; nel database c'è solo il suo hash SHA-256.
 //
 // In più: verdetto "compra o aspetta" (verdetto.js + calendario.js), gemelli PC/Switch,
-// radar co-op fra liste di amici.
+// radar co-op fra liste di amici, guardiano del rimborso (rimborso.js), stima del prezzo ai saldi
+// (stima.js, con lo storico di IsThereAnyDeal), piano acquisti col budget (piano.js).
 
 import { aLotti, cercaGemello, cercaSteam, cercaSwitch, prezziEshop, prezziSteam, scheda } from './fonti.js';
 import { saldiSteam } from './calendario.js';
 import { verdetto } from './verdetto.js';
+import { guardia, rigaAvvisoRimborso } from './rimborso.js';
+import { stimaSaldo } from './stima.js';
+import { piano } from './piano.js';
 
 const TOLLERANZA = 0.01;   // $: "minimo storico" se l'offerta è entro un centesimo dal minimo
 const VICINO = 0.10;       // "vicino al minimo" se entro il 10%
@@ -169,13 +173,32 @@ function righeAvviso(c, obiettivo, amici) {
   return righe;
 }
 
+// Giochi comprati nella finestra di rimborso il cui prezzo è sceso (e non ancora avvisati a quel prezzo).
+async function righeRimborso(env, listaId) {
+  const { results } = await env.DB.prepare(
+    `SELECT s.gioco_id, s.comprato_il, s.comprato_prezzo, s.comprato_dove, s.rimborso_avvisato, g.titolo, g.dati
+     FROM seguiti s JOIN giochi g ON g.id = s.gioco_id
+     WHERE s.lista_id = ? AND s.comprato_il IS NOT NULL AND s.comprato_dove != 'eshop'`,
+  ).bind(listaId).all();
+  const righe = [], segna = [];
+  for (const r of results) {
+    const ora = leggiJson(r.dati)?.negozio?.prezzo ?? null;
+    const gd = guardia({ il: r.comprato_il, prezzo: r.comprato_prezzo, dove: r.comprato_dove }, ora);
+    if (!gd?.rimborso) continue;
+    if (r.rimborso_avvisato != null && ora >= r.rimborso_avvisato - 0.005) continue;   // già detto a questo prezzo
+    righe.push(rigaAvvisoRimborso(r.titolo, gd));
+    segna.push(env.DB.prepare('UPDATE seguiti SET rimborso_avvisato = ? WHERE lista_id = ? AND gioco_id = ?').bind(ora, listaId, r.gioco_id));
+  }
+  return { righe, segna };
+}
+
 async function mandaAvvisi(env, cambi, origine) {
-  if (!env.TELEGRAM_BOT_TOKEN || !cambi.length) return;
+  if (!env.TELEGRAM_BOT_TOKEN) return;
   const { results: liste } = await env.DB.prepare(
     "SELECT id, telegram_chat FROM liste WHERE avvisi = 1 AND telegram_chat IS NOT NULL AND telegram_chat != ''",
   ).all();
   for (const l of liste) {
-    const { results: seg } = await env.DB.prepare('SELECT gioco_id, obiettivo FROM seguiti WHERE lista_id = ?').bind(l.id).all();
+    const { results: seg } = await env.DB.prepare('SELECT gioco_id, obiettivo FROM seguiti WHERE lista_id = ? AND comprato_il IS NULL').bind(l.id).all();
     const ob = new Map(seg.map((s) => [s.gioco_id, s.obiettivo]));
     // Radar co-op: quali amici seguono lo stesso gioco
     const { results: comuni } = await env.DB.prepare(
@@ -183,11 +206,12 @@ async function mandaAvvisi(env, cambi, origine) {
     ).bind(l.id).all();
     const amiciDi = new Map();
     for (const r of comuni) (amiciDi.get(r.gioco_id) || amiciDi.set(r.gioco_id, []).get(r.gioco_id)).push(r.nome);
-    const righe = cambi.filter((c) => ob.has(c.gioco.id))
-      .flatMap((c) => righeAvviso(c, ob.get(c.gioco.id), amiciDi.get(c.gioco.id)));
+    const rimborsi = await righeRimborso(env, l.id);
+    const righe = [...rimborsi.righe, ...cambi.filter((c) => ob.has(c.gioco.id))
+      .flatMap((c) => righeAvviso(c, ob.get(c.gioco.id), amiciDi.get(c.gioco.id)))];
     if (!righe.length) continue;
     try {
-      await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -195,6 +219,8 @@ async function mandaAvvisi(env, cambi, origine) {
           text: `🎮 Prezzi giochi\n\n${righe.join('\n')}${origine ? `\n\n${origine}` : ''}`,
         }),
       });
+      if (!r.ok) { console.log('Telegram ha rifiutato il messaggio', r.status); continue; }
+      if (rimborsi.segna.length) await env.DB.batch(rimborsi.segna);   // solo se il messaggio è partito
     } catch (e) { console.log('Telegram non raggiunto', e.message); }
   }
 }
@@ -204,7 +230,7 @@ async function lista(request, env) {
   const auth = request.headers.get('Authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   if (!/^[A-Za-z0-9_-]{30,80}$/.test(token)) return null;
-  return env.DB.prepare('SELECT id, nome, telegram_chat, avvisi, codice_amico FROM liste WHERE id = ?').bind(await sha256(token)).first();
+  return env.DB.prepare('SELECT id, nome, telegram_chat, avvisi, codice_amico, budget FROM liste WHERE id = ?').bind(await sha256(token)).first();
 }
 
 async function codiceAmico(env, l) {
@@ -228,6 +254,11 @@ function vistaGioco(g, minimi, storico) {
     gruppo: leggiJson(g.gruppo),
     gemello: gm && !g.gemello_no ? { ...gm, negozio: leggiJson(g.gemello_prezzo) } : null,
     minimo_visto: minimi?.[g.id] || null, obiettivo: g.obiettivo ?? null, aggiunto: g.aggiunto,
+    priorita: g.priorita ? 1 : 0,
+    stagioni: leggiJson(g.stagioni),
+    comprato: g.comprato_il
+      ? guardia({ il: g.comprato_il, prezzo: g.comprato_prezzo, dove: g.comprato_dove }, dati.negozio?.prezzo ?? null)
+      : null,
     storico: storico ? (storico[g.id] || []).slice(-180) : undefined,
   };
 }
@@ -240,24 +271,26 @@ async function amiciDi(env, l, mieiIds) {
   const fuori = [];
   for (const a of amici) {
     const { results } = await env.DB.prepare(
-      'SELECT g.* FROM seguiti s JOIN giochi g ON g.id = s.gioco_id WHERE s.lista_id = ?',
+      'SELECT g.*, s.comprato_il FROM seguiti s JOIN giochi g ON g.id = s.gioco_id WHERE s.lista_id = ?',
     ).bind(a.id).all();
     const comuni = results.filter((g) => miei.has(g.id)).map((g) => g.id);
+    const hanno = results.filter((g) => miei.has(g.id) && g.comprato_il).map((g) => g.id);   // l'amico l'ha già comprato
     // Dalla lista dell'amico si vedono solo i giochi in comune e quelli multigiocatore:
     // il resto della sua lista resta suo.
     const insieme = results.filter((g) => !miei.has(g.id) && leggiJson(g.gruppo)?.multi)
       .slice(0, 24).map((g) => {
         const v = vistaGioco(g, null, null);
-        return { piattaforma: v.piattaforma, codice: v.codice, titolo: v.titolo, sistema: v.sistema, immagine: v.immagine, link: v.link, gruppo: v.gruppo, negozio: v.negozio, stato: v.stato };
+        return { piattaforma: v.piattaforma, codice: v.codice, titolo: v.titolo, sistema: v.sistema, immagine: v.immagine, link: v.link, gruppo: v.gruppo, negozio: v.negozio, stato: v.stato, ce_l_ha: !!g.comprato_il };
       });
-    fuori.push({ nome: a.nome, codice: a.codice_amico, in_comune: comuni, da_giocare_insieme: insieme });
+    fuori.push({ nome: a.nome, codice: a.codice_amico, in_comune: comuni, hanno, da_giocare_insieme: insieme });
   }
   return fuori;
 }
 
 async function statoLista(env, l) {
   const { results: giochi } = await env.DB.prepare(
-    `SELECT g.*, s.obiettivo, s.aggiunto, s.gemello_no FROM seguiti s JOIN giochi g ON g.id = s.gioco_id WHERE s.lista_id = ?`,
+    `SELECT g.*, s.obiettivo, s.aggiunto, s.gemello_no, s.priorita, s.comprato_il, s.comprato_prezzo, s.comprato_dove
+     FROM seguiti s JOIN giochi g ON g.id = s.gioco_id WHERE s.lista_id = ?`,
   ).bind(l.id).all();
   const ids = giochi.map((g) => g.id);
   const storico = {};
@@ -271,18 +304,31 @@ async function statoLista(env, l) {
   const giro = await env.DB.prepare("SELECT valore FROM meta WHERE chiave = 'ultimo_giro'").first();
   const saldi = saldiSteam();
   const amici = await amiciDi(env, l, ids);
-  const nomiAmici = new Map();
-  for (const a of amici) for (const id of a.in_comune) (nomiAmici.get(id) || nomiAmici.set(id, []).get(id)).push(a.nome);
+  const nomiAmici = new Map(), nomiHanno = new Map();
+  const aggiungi = (m, id, nome) => (m.get(id) || m.set(id, []).get(id)).push(nome);
+  for (const a of amici) {
+    for (const id of a.in_comune) aggiungi(nomiAmici, id, a.nome);
+    for (const id of a.hanno) aggiungi(nomiHanno, id, a.nome);
+  }
+  const prossimoSaldo = saldi.in_corso || saldi.prossimo;
+  const viste = giochi.map((g) => {
+    const v = vistaGioco(g, minimi, storico);
+    v.amici = nomiAmici.get(g.id) || [];
+    v.amici_hanno = nomiHanno.get(g.id) || [];
+    v.stima = v.piattaforma === 'steam' ? stimaSaldo(v.stagioni, prossimoSaldo) : null;
+    v.verdetto = verdetto(v, saldi);
+    return v;
+  });
+  const meseOra = oggi().slice(0, 7);
+  const spesoMese = giochi.filter((g) => g.comprato_il?.startsWith(meseOra)).reduce((s, g) => s + (g.comprato_prezzo || 0), 0);
 
   return {
-    lista: { nome: l.nome, avvisi: !!l.avvisi, telegram: !!l.telegram_chat, codice_amico: await codiceAmico(env, l) },
+    lista: { nome: l.nome, avvisi: !!l.avvisi, telegram: !!l.telegram_chat, codice_amico: await codiceAmico(env, l), budget: l.budget ?? null },
     ultimo_giro: giro?.valore || null,
     saldi,
     amici,
-    giochi: giochi.map((g) => {
-      const v = vistaGioco(g, minimi, storico);
-      return { ...v, amici: nomiAmici.get(g.id) || [], verdetto: verdetto(v, saldi) };
-    }),
+    piano: piano(viste, { budget: l.budget ?? null, spesoMese }),
+    giochi: viste.map(({ stagioni, ...v }) => v),
   };
 }
 
@@ -357,6 +403,28 @@ async function api(request, env, url) {
     if ('gemello_no' in d) {
       await env.DB.prepare('UPDATE seguiti SET gemello_no = ? WHERE lista_id = ? AND gioco_id = ?').bind(d.gemello_no ? 1 : 0, l.id, +m[1]).run();
     }
+    if ('priorita' in d) {
+      await env.DB.prepare('UPDATE seguiti SET priorita = ? WHERE lista_id = ? AND gioco_id = ?').bind(d.priorita ? 1 : 0, l.id, +m[1]).run();
+    }
+    if ('comprato' in d) {
+      const g = await env.DB.prepare('SELECT g.piattaforma FROM seguiti s JOIN giochi g ON g.id = s.gioco_id WHERE s.lista_id = ? AND s.gioco_id = ?')
+        .bind(l.id, +m[1]).first();
+      if (!g) return errore(404, 'Gioco non nella lista');
+      if (d.comprato === null) {
+        await env.DB.prepare('UPDATE seguiti SET comprato_il = NULL, comprato_prezzo = NULL, comprato_dove = NULL, rimborso_avvisato = NULL WHERE lista_id = ? AND gioco_id = ?')
+          .bind(l.id, +m[1]).run();
+      } else {
+        const c = d.comprato || {};
+        const prezzo = Math.round(Number(c.prezzo) * 100) / 100;
+        if (!(prezzo >= 0 && prezzo < 1000)) return errore(400, 'Prezzo pagato non valido');
+        const il = String(c.il || '');
+        const limite = new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(il) || il > oggi() || il < limite) return errore(400, 'Data di acquisto non valida');
+        const dove = g.piattaforma === 'switch' ? 'eshop' : (c.dove === 'altro' ? 'altro' : 'steam');
+        await env.DB.prepare('UPDATE seguiti SET comprato_il = ?, comprato_prezzo = ?, comprato_dove = ?, rimborso_avvisato = NULL WHERE lista_id = ? AND gioco_id = ?')
+          .bind(il, prezzo, dove, l.id, +m[1]).run();
+      }
+    }
     return json(await statoLista(env, l));
   }
   if (m && metodo === 'DELETE') {
@@ -381,8 +449,17 @@ async function api(request, env, url) {
   if (percorso === '/api/impostazioni' && metodo === 'POST') {
     const d = await corpo(request);
     if (!d) return errore(400, 'richiesta non valida');
-    await env.DB.prepare('UPDATE liste SET avvisi = ? WHERE id = ?').bind(d.avvisi ? 1 : 0, l.id).run();
-    return json(await statoLista(env, { ...l, avvisi: d.avvisi ? 1 : 0 }));
+    if ('avvisi' in d) {
+      l.avvisi = d.avvisi ? 1 : 0;
+      await env.DB.prepare('UPDATE liste SET avvisi = ? WHERE id = ?').bind(l.avvisi, l.id).run();
+    }
+    if ('budget' in d) {
+      const b = d.budget === null || d.budget === '' ? null : Math.round(Number(d.budget) * 100) / 100;
+      if (b !== null && !(b >= 1 && b <= 5000)) return errore(400, 'Budget non valido: da 1 a 5000 € al mese');
+      l.budget = b;
+      await env.DB.prepare('UPDATE liste SET budget = ? WHERE id = ?').bind(b, l.id).run();
+    }
+    return json(await statoLista(env, l));
   }
 
   // ── amici ──

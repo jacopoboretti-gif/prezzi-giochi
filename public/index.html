@@ -24,6 +24,7 @@
         <ul class="nav__links">
           <li><a href="#lista">Lista</a></li>
           <li><a href="#aggiungi">Aggiungi</a></li>
+          <li><a href="#piano">Piano</a></li>
           <li><a href="#amici">Amici</a></li>
           <li><a href="#come">Come funziona</a></li>
         </ul>
@@ -43,6 +44,10 @@
         <h1 class="hero__title" id="titolo"><span id="saluto">I giochi che aspetto,</span> <em>al prezzo giusto.</em></h1>
         <p class="hero__subtitle">Prezzi <strong>Steam</strong> e <strong>Nintendo eShop</strong> in euro, la migliore offerta fra i negozi ufficiali e il <strong>minimo storico</strong>. Controllo due volte al giorno, da solo, e ti dico se <strong>comprare o aspettare</strong>.</p>
         <p class="banner-saldi" id="banner-saldi" hidden></p>
+        <div class="banner-rimborso" id="banner-rimborso" role="status" hidden>
+          <p id="banner-rimborso-testo"></p>
+          <button class="btn btn--primary btn--piccolo" id="vedi-rimborsi" type="button">Vedi quali</button>
+        </div>
 
         <dl class="contatori" aria-label="Riepilogo" id="contatori">
           <div class="contatore"><dt>Seguiti</dt><dd id="n-seguiti">–</dd></div>
@@ -103,6 +108,7 @@
                 <button type="button" class="filtro" data-filtro="minimo" aria-pressed="false">Al minimo</button>
                 <button type="button" class="filtro" data-filtro="sconto" aria-pressed="false">In offerta</button>
                 <button type="button" class="filtro" data-filtro="pieno" aria-pressed="false">Prezzo pieno</button>
+                <button type="button" class="filtro" data-filtro="comprati" aria-pressed="false">Comprati</button>
               </div>
               <label class="ordina">
                 <span>Piattaforma</span>
@@ -126,6 +132,28 @@
           </div>
           <p class="nota" id="lista-esito" role="status"></p>
           <div class="griglia" id="griglia"></div>
+        </div>
+      </section>
+
+      <hr class="divider" />
+
+      <!-- ── PIANO ACQUISTI ───────────────────────────────── -->
+      <section class="sezione" id="piano" aria-labelledby="titolo-piano">
+        <div class="container">
+          <span class="label">Piano</span>
+          <h2 class="sezione__titolo" id="titolo-piano">Quando comprare cosa</h2>
+          <p class="testo">Dimmi quanto vuoi spendere al mese: ti dico cosa comprare adesso e cosa ai prossimi saldi Steam, prima i giochi con la <strong>★ priorità</strong> e quelli che vuole anche un amico. Se un mese il budget finisce, il gioco passa ai saldi successivi. I prezzi con ≈ sono stime.</p>
+          <form class="budget" id="budget">
+            <label for="budget-mese">Budget al mese</label>
+            <div class="budget__riga">
+              <input id="budget-mese" name="budget" type="number" min="1" max="5000" step="1" inputmode="numeric" placeholder="es. 30" />
+              <span aria-hidden="true">€</span>
+              <button class="btn btn--primary btn--piccolo" type="submit">Salva</button>
+              <button class="btn btn--togli btn--piccolo" id="budget-togli" type="button" hidden>Nessun limite</button>
+            </div>
+          </form>
+          <p class="nota" id="piano-esito" role="status"></p>
+          <div id="piano-contenuto" class="piano"></div>
         </div>
       </section>
 
@@ -185,6 +213,16 @@
             <p class="card__desc">Ogni gioco ha un consiglio in parole, con il motivo: minimo storico, distanza dal minimo, <em>date ufficiali dei saldi Steam</em> (pubblicate da Valve), scadenza dello sconto Nintendo e il tuo prezzo obiettivo. Nessuna previsione inventata: solo dati che si possono controllare.</p>
           </article>
           <article class="card">
+            <span class="card__badge">Dopo l'acquisto</span>
+            <h3 class="card__title">Il guardiano del rimborso</h3>
+            <p class="card__desc">Quando compri un gioco premi <em>«L'ho comprato»</em>: per 14 giorni continuo a seguirlo. Se su Steam scende, ti avviso. Steam rimborsa entro 14 giorni dall'acquisto e con meno di 2 ore di gioco, e Valve dice che chiedere il rimborso per ricomprarlo ai saldi non è un abuso. L'eShop Nintendo di norma non rimborsa.</p>
+          </article>
+          <article class="card">
+            <span class="card__badge">Ai prossimi saldi</span>
+            <h3 class="card__title">Quanto costerà, non solo quando</h3>
+            <p class="card__desc">Con lo storico completo dei prezzi guardo quanto è sceso il gioco negli stessi saldi degli anni scorsi: «ai saldi invernali del 2025 è sceso a 6,49 €, nel 2024 a 6,24 €». Non è una previsione inventata: è quello che è successo, e dico su quanti anni si basa. Lo storico arriva da IsThereAnyDeal: finché non è collegato, il piano usa il minimo storico come riferimento.</p>
+          </article>
+          <article class="card">
             <span class="card__badge">PC ↔ Switch</span>
             <h3 class="card__title">Lo stesso gioco, due negozi</h3>
             <p class="card__desc">Se un gioco esiste sia su Steam sia sull'eShop, la card mostra il prezzo dell'altra versione in euro e dove conviene oggi. L'abbinamento si fa solo con titoli identici; se sbaglia, lo nascondi con un clic.</p>
@@ -233,7 +271,10 @@
         <span class="gioco__sistema"></span>
       </div>
       <div class="gioco__corpo">
-        <h3 class="gioco__titolo"><a class="gioco__link" target="_blank" rel="noopener"></a></h3>
+        <div class="gioco__testa">
+          <h3 class="gioco__titolo"><a class="gioco__link" target="_blank" rel="noopener"></a></h3>
+          <button class="priorita" type="button" aria-pressed="false"><span aria-hidden="true">★</span></button>
+        </div>
         <ul class="gioco__chips"></ul>
         <div class="verdetto">
           <p class="verdetto__testa"><span class="verdetto__azione"></span> <span class="verdetto__breve"></span></p>
@@ -283,6 +324,18 @@
           </form>
           <button class="btn btn--piccolo btn--togli" type="button">Togli</button>
         </div>
+        <details class="acquisto">
+          <summary>L'ho comprato</summary>
+          <form class="acquisto__form">
+            <label><span>Pagato</span> <input name="prezzo" type="number" min="0" max="999" step="0.01" inputmode="decimal" required /> <span aria-hidden="true">€</span></label>
+            <label><span>Il</span> <input name="il" type="date" required /></label>
+            <label class="acquisto__dove"><span>Dove</span>
+              <select name="dove"><option value="steam">Steam</option><option value="altro">altro negozio PC</option></select>
+            </label>
+            <button class="btn btn--primary btn--piccolo" type="submit">Segna come comprato</button>
+          </form>
+        </details>
+        <button class="btn btn--piccolo btn--ghost acquisto__annulla" type="button" hidden>Non l'ho comprato</button>
       </div>
     </article>
   </template>
