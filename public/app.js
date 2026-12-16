@@ -13,6 +13,8 @@ const ORDINE_STATO = { minimo: 0, visto: 1, vicino: 2, sconto: 3, pieno: 4, atte
 const ORDINE_AZIONE = { gratis: -2, rimborso: -1, compra: 0, valuta: 1, aspetta: 2, comprato: 8 };
 const NOMI_AZIONE = { gratis: 'Gratis', compra: 'Compra', aspetta: 'Aspetta', valuta: 'Valuta tu', rimborso: 'Rimborso', comprato: 'Comprato' };
 const PREFS_PRESI = 'prezzi-giochi:nascondi-presi';
+const ULTIMI = 'prezzi-giochi:ultimi-dati';   // ultimo stato visto, per aprire l'app senza rete
+let senzaRete = false;
 const oggiRoma = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
 const dataLunga = (iso) => new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', timeZone: 'Europe/Rome' });
 const NOMI_STATO = { minimo: 'Minimo storico', visto: 'Minimo visto', vicino: 'Vicino al minimo', sconto: 'In offerta', pieno: 'Prezzo pieno', attesa: 'In attesa' };
@@ -388,6 +390,7 @@ function ordina(a, b) {
 }
 
 function disegna() {
+  if (dati?.lista && !senzaRete) { try { localStorage.setItem(ULTIMI, JSON.stringify({ lista: token(), quando: Date.now(), dati })); } catch { /* pazienza */ } }
   riepilogo();
   const griglia = $('#griglia');
   const tutti = dati.giochi;
@@ -811,6 +814,15 @@ async function aggiornaTutto() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  $('#incolla-link').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = $('#incolla-link-campo').value.trim();
+    const t = (v.includes('#') ? v.slice(v.indexOf('#') + 1) : v).trim();
+    if (!/^[A-Za-z0-9_-]{30,80}$/.test(t)) { $('#incolla-esito').textContent = 'Non sembra un link personale: copialo tutto, compresa la parte dopo il #.'; return; }
+    localStorage.setItem(CHIAVE, t);
+    location.replace('/');
+  });
   if (location.hash.startsWith('#invito=')) return apriInvito(location.hash.slice(8));
   if (!token()) return mostraSenzaLink();
 
@@ -921,6 +933,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     $('#aggiorna').hidden = false;
     disegna();
   } catch (err) {
-    if ($('#senza-link').hidden) $('#ultimo-giro').textContent = 'Il server non risponde, riprova tra poco.';
+    if (!$('#senza-link').hidden) return;
+    // Senza rete: gli ultimi dati visti su questo dispositivo, dichiarati come tali.
+    const ultimi = (() => { try { return JSON.parse(localStorage.getItem(ULTIMI)); } catch { return null; } })();
+    if (ultimi?.dati && ultimi.lista === token()) {
+      senzaRete = true;
+      dati = ultimi.dati;
+      $('#area-lista').hidden = false;
+      disegna();
+      $('#ultimo-giro').textContent = `Senza connessione: dati salvati il ${oraBreve(new Date(ultimi.quando).toISOString().slice(0, 16))}. I pulsanti funzionano quando torna la rete.`;
+      $('#ultimo-giro').classList.add('is-vecchio');
+    } else {
+      $('#ultimo-giro').textContent = 'Il server non risponde, riprova tra poco.';
+    }
   }
 });

@@ -10,6 +10,12 @@
   <meta name="color-scheme" content="dark" />
   <meta name="theme-color" content="#0d1310" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icone/icona-180.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Prezzi giochi" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/stile.css" />
   <script src="/app.js" defer></script>
@@ -65,6 +71,15 @@
         <span class="label">Accesso</span>
         <h2 class="sezione__titolo" id="titolo-senza">Questa è una lista privata</h2>
         <p class="testo">Ogni lista si apre con il suo <strong>link personale</strong>, quello che hai ricevuto quando hai creato la lista da un invito. Aprilo una volta su questo dispositivo: da lì in poi la pagina se lo ricorda.</p>
+        <form class="collega invito__form" id="incolla-link">
+          <label for="incolla-link-campo">Oppure incolla qui il tuo link personale</label>
+          <div class="collega__riga">
+            <input id="incolla-link-campo" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/#…" required />
+            <button class="btn btn--primary btn--piccolo" type="submit">Apri</button>
+          </div>
+          <p class="nota">Serve soprattutto su iPhone: l'app aggiunta alla schermata Home non vede il link aperto in Safari.</p>
+          <p class="nota" id="incolla-esito" role="status"></p>
+        </form>
       </div>
     </section>
 

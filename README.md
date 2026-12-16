@@ -94,6 +94,11 @@ scade dopo 14 giorni; chi lo apre sceglie il nome e riceve il suo link personale
 amico. Nel database ci sono solo gli hash dei codici. Limiti: 10 inviti in attesa e 25 amici per lista;
 «Togli accesso» cancella la lista dell'amico. Le liste invitate non possono invitare a loro volta.
 
+App sul telefono: la pagina è un'app web installabile (`manifest.webmanifest`, icone in
+`public/icone/`, `sw.js`). Android: Chrome → «Installa app»; iPhone: Safari → Condividi →
+«Aggiungi alla schermata Home», poi nell'app si incolla il link personale (le app aggiunte alla
+Home su iPhone non vedono ciò che ricorda Safari). Senza rete si apre con gli ultimi dati visti.
+
 Giochi regalati: la sezione «Gratis» elenca i giochi interi regalati adesso per PC e Switch.
 Epic Games Store dalla sua fonte ufficiale (anche quelli della settimana dopo), gli altri negozi
 da [GamerPower](https://www.gamerpower.com/) (API gratuita, chiede un link a GamerPower.com:
