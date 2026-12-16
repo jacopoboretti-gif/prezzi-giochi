@@ -1,0 +1,203 @@
+// Fonti dei prezzi e delle schede: Steam Italia e Nintendo eShop Italia (nessuna chiave).
+// CheapShark non sta qui: lo interroga GitHub Actions (strumenti/cheapshark.mjs).
+
+const UA = 'PrezziGiochi/1.0 (+https://github.com)';
+
+export async function scarica(url, tentativi = 2) {
+  let ultimo;
+  for (let i = 0; i < tentativi; i++) {
+    try {
+      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+      if (r.ok) return await r.json();
+      ultimo = new Error(`${new URL(url).host} ${r.status}`);
+    } catch (e) { ultimo = e; }
+    await new Promise((ok) => setTimeout(ok, 800 * (i + 1)));
+  }
+  throw ultimo;
+}
+
+export const aLotti = (lista, n) => Array.from({ length: Math.ceil(lista.length / n) }, (_, i) => lista.slice(i * n, i * n + n));
+
+// ── Steam ──────────────────────────────────────────────────────────────
+export async function prezziSteam(appids) {
+  const fuori = {};
+  for (const lotto of aLotti([...new Set(appids)], 40)) {
+    const d = await scarica(`https://store.steampowered.com/api/appdetails?appids=${lotto.join(',')}&cc=it&l=italian&filters=price_overview`);
+    for (const a of lotto) {
+      const v = d?.[a];
+      const po = v?.success && v.data && !Array.isArray(v.data) ? v.data.price_overview : null;
+      fuori[a] = po && po.currency === 'EUR'
+        ? { prezzo: po.final / 100, pieno: po.initial / 100, sconto: po.discount_percent || 0 }
+        : null;
+    }
+  }
+  return fuori;
+}
+
+export async function cercaSteam(q) {
+  const d = await scarica(`https://store.steampowered.com/api/storesearch/?l=italian&cc=IT&term=${encodeURIComponent(q)}`);
+  return (d?.items || []).filter((x) => x.type === 'app').map((x) => ({
+    piattaforma: 'steam', codice: String(x.id), titolo: x.name, sistema: 'PC · Steam',
+    immagine: x.tiny_image || null,
+    prezzo: x.price ? x.price.final / 100 : null,
+    pieno: x.price ? x.price.initial / 100 : null,
+  }));
+}
+
+// Categorie Steam: 1 multigiocatore, 9 co-op, 38 co-op online, 39 co-op schermo condiviso,
+// 48 co-op LAN, 24 schermo condiviso, 36 PvP online, 37 PvP schermo condiviso, 47 PvP LAN, 49 PvP.
+function gruppoSteam(categorie = []) {
+  const c = new Set(categorie.map((x) => x.id));
+  const coopOnline = c.has(38) || c.has(48);
+  const coopLocale = c.has(39);
+  const coop = c.has(9) || coopOnline || coopLocale;
+  const multi = coop || [1, 24, 36, 37, 47, 49].some((i) => c.has(i));
+  if (!multi) return { multi: false };
+  const etichetta = coop
+    ? (coopOnline && coopLocale ? 'Co-op online e locale' : coopOnline ? 'Co-op online' : coopLocale ? 'Co-op locale' : 'Co-op')
+    : 'Multigiocatore';
+  return { multi: true, coop, etichetta };
+}
+
+// ── Nintendo ───────────────────────────────────────────────────────────
+const SOLR = 'https://searching.nintendo-europe.com/it/select';
+const CAMPI_SOLR = 'title,nsuid_txt,url,image_url_h2x1_s,price_regular_f,price_discounted_f,price_has_discount_b,'
+  + 'system_names_txt,playable_on_txt,players_to,players_to_local_i,players_to_online_i';
+const FQ_SWITCH = 'type:GAME AND (playable_on_txt:HAC OR playable_on_txt:BEE) AND nsuid_txt:*';
+// Codici eShop europei: 7001… = gioco singolo; 7007… = gioco venduto come pacchetto
+// (746 giochi Switch esistono solo così, es. It Takes Two per Switch 1).
+const nsuidEU = (lista) => (lista || []).find((n) => n.startsWith('7001')) || null;
+export const NSUID_VALIDO = /^700[17]\d{10}$/;
+
+// Per i giochi senza 7001 sceglie il 7007 col prezzo pieno più alto
+// (scarta le versioni gratuite come i "Pass amici"). Una sola richiesta per tutti.
+async function risolviNsuid(docs) {
+  const fuori = new Map();
+  const pacchetti = [];
+  for (const d of docs) {
+    const n = nsuidEU(d.nsuid_txt);
+    if (n) fuori.set(d, n);
+    else pacchetti.push(...(d.nsuid_txt || []).filter((x) => x.startsWith('7007')));
+  }
+  if (!pacchetti.length) return fuori;
+  let prezzi = {};
+  try {
+    const r = await scarica(`https://api.ec.nintendo.com/v1/price?country=IT&lang=it&ids=${[...new Set(pacchetti)].slice(0, 50).join(',')}`);
+    for (const p of r?.prices || []) prezzi[p.title_id] = p.sales_status === 'onsale' ? +(p.regular_price?.raw_value || 0) : 0;
+  } catch { return fuori; }
+  for (const d of docs) {
+    if (fuori.has(d)) continue;
+    const migliore = (d.nsuid_txt || []).filter((x) => prezzi[x] > 0).sort((a, b) => prezzi[b] - prezzi[a])[0];
+    if (migliore) fuori.set(d, migliore);
+  }
+  return fuori;
+}
+// I giochi del primo Switch risultano giocabili anche su Switch 2 (HAC + BEE): sono "Switch".
+// Solo BEE = gioco esclusivo Switch 2.
+const sistema = (d) => {
+  const p = d.playable_on_txt || [];
+  return p.includes('BEE') && !p.includes('HAC') ? 'Nintendo Switch 2' : 'Nintendo Switch';
+};
+const pulisciSolr = (q) => q.replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Nintendo dice quanti giocano in locale e online, non se in cooperazione o in sfida.
+function gruppoSwitch(d) {
+  const online = (d.players_to_online_i || 0) >= 2;
+  const locale = Math.max(d.players_to_local_i || 0, d.players_to || 0) >= 2;
+  if (!online && !locale) return { multi: false };
+  const max = Math.max(d.players_to_online_i || 0, d.players_to_local_i || 0, d.players_to || 0);
+  return {
+    multi: true, coop: false,
+    etichetta: `${online && locale ? 'Multigiocatore online e locale' : online ? 'Multigiocatore online' : 'Multigiocatore locale'}${max > 1 ? ` · fino a ${max}` : ''}`,
+  };
+}
+
+export async function prezziEshop(nsuids) {
+  const fuori = {};
+  for (const lotto of aLotti([...new Set(nsuids)], 50)) {
+    const d = await scarica(`https://api.ec.nintendo.com/v1/price?country=IT&lang=it&ids=${lotto.join(',')}`);
+    for (const p of d?.prices || []) {
+      const pieno = p.regular_price && +p.regular_price.raw_value;
+      if (p.sales_status !== 'onsale' || !pieno) { fuori[p.title_id] = null; continue; }
+      const sc = p.discount_price;
+      const prezzo = sc ? +sc.raw_value : pieno;
+      fuori[p.title_id] = { prezzo, pieno, sconto: sc ? Math.round((1 - prezzo / pieno) * 100) : 0, fine: sc?.end_datetime || null };
+    }
+  }
+  return fuori;
+}
+
+async function solr(q, fq, righe) {
+  const d = await scarica(`${SOLR}?q=${encodeURIComponent(q)}&fq=${encodeURIComponent(fq)}&rows=${righe}&wt=json&fl=${CAMPI_SOLR}`);
+  return d?.response?.docs || [];
+}
+
+export async function cercaSwitch(q) {
+  const docs = await solr(pulisciSolr(q) || '*', FQ_SWITCH, 12);
+  const codici = await risolviNsuid(docs);
+  return docs.map((x) => ({
+    piattaforma: 'switch', codice: codici.get(x) || null, titolo: x.title, sistema: sistema(x),
+    immagine: x.image_url_h2x1_s || null,
+    prezzo: x.price_has_discount_b ? x.price_discounted_f : (x.price_regular_f > 0 ? x.price_regular_f : null),
+    pieno: x.price_regular_f > 0 ? x.price_regular_f : null,
+  })).filter((x) => x.codice);
+}
+
+// ── Scheda di un gioco: presa dalla fonte, mai dal browser ─────────────
+export async function scheda(piattaforma, codice) {
+  if (piattaforma === 'steam') {
+    if (!/^\d{1,9}$/.test(codice)) return null;
+    const d = await scarica(`https://store.steampowered.com/api/appdetails?appids=${codice}&cc=it&l=italian&filters=basic,categories`);
+    const v = d?.[codice];
+    if (!v?.success) return null;
+    return {
+      titolo: v.data.name, sistema: null,
+      immagine: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${codice}/header.jpg`,
+      link: `https://store.steampowered.com/app/${codice}/`,
+      gruppo: gruppoSteam(v.data.categories),
+    };
+  }
+  if (!NSUID_VALIDO.test(codice)) return null;
+  const [x] = await solr('*', `nsuid_txt:${codice}`, 1);
+  if (!x) return null;
+  return {
+    titolo: x.title, sistema: sistema(x), immagine: x.image_url_h2x1_s || null,
+    link: x.url ? `https://www.nintendo.com${x.url}` : null,
+    gruppo: gruppoSwitch(x),
+  };
+}
+
+// ── Gemelli: lo stesso gioco sull'altra piattaforma ────────────────────
+// Solo titoli identici dopo la pulizia: meglio un gemello in meno che uno sbagliato.
+// L'utente può comunque nascondere un abbinamento dalla card.
+export function normalizza(t) {
+  return String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/[™®©]/g, '')
+    .replace(/\b(nintendo switch 2 edition|nintendo switch edition|for nintendo switch|switch edition)\b/g, ' ')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export async function cercaGemello(g) {
+  const chiave = normalizza(g.titolo);
+  if (!chiave) return null;
+  if (g.piattaforma === 'steam') {
+    const docs = await solr(pulisciSolr(g.titolo) || '*', FQ_SWITCH, 15);
+    const uguali = docs.filter((d) => normalizza(d.title) === chiave
+      && !/switch 2 edition/i.test(d.title));   // i "Switch 2 Edition" sono spesso pacchetti di aggiornamento
+    const codici = await risolviNsuid(uguali);
+    const validi = uguali.filter((d) => codici.get(d));
+    const x = validi.find((d) => (d.playable_on_txt || []).includes('HAC')) || validi[0];
+    return x ? {
+      piattaforma: 'switch', codice: codici.get(x), titolo: x.title, sistema: sistema(x),
+      link: x.url ? `https://www.nintendo.com${x.url}` : null,
+    } : null;
+  }
+  const d = await scarica(`https://store.steampowered.com/api/storesearch/?l=italian&cc=IT&term=${encodeURIComponent(g.titolo)}`);
+  const x = (d?.items || []).find((i) => i.type === 'app' && normalizza(i.name) === chiave);
+  return x ? {
+    piattaforma: 'steam', codice: String(x.id), titolo: x.name, sistema: 'PC · Steam',
+    link: `https://store.steampowered.com/app/${x.id}/`,
+  } : null;
+}

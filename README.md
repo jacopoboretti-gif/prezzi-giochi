@@ -11,6 +11,20 @@ Una lista dei giochi da comprare che controlla i prezzi da sola, due volte al gi
 - Storico dei prezzi, prezzo obiettivo per gioco, avvisi Telegram facoltativi.
 - Una lista per persona, ognuna con il suo link segreto. Niente account né password.
 
+Tre cose in più rispetto ai soliti siti di prezzi:
+
+- **Compra o aspetta.** Ogni gioco ha un consiglio in parole, col motivo: minimo storico, quanto
+  manca al minimo, scadenza dello sconto Nintendo, prezzo obiettivo e le **date ufficiali dei
+  saldi Steam** pubblicate da Valve (`src/calendario.js`: le date future non ancora annunciate
+  sono segnate come stimate). Niente previsioni inventate: solo dati verificabili.
+- **PC e Switch nella stessa card.** Se lo stesso gioco esiste anche sull'altra piattaforma, la
+  card mostra il prezzo dell'altra versione in euro e dove conviene oggi. L'abbinamento vale solo
+  per titoli identici; se è sbagliato si nasconde con un clic.
+- **Radar co-op fra amici.** Ogni lista ha un codice amico (`XXXX-XXXX`). Due liste collegate
+  vedono i giochi che vogliono tutti e due, i giochi multigiocatore dell'altro (da Steam e
+  Nintendo), e l'avviso Telegram dice «lo vuole anche Marco: compratelo insieme». Un amico vede
+  solo i giochi in comune e quelli multigiocatore, non il resto della lista.
+
 Gira su Cloudflare Workers (piano gratuito) con un database D1. Nessuna libreria nella pagina:
 HTML, CSS e JavaScript scritti a mano.
 
@@ -19,6 +33,9 @@ HTML, CSS e JavaScript scritti a mano.
 ```
 public/                 la pagina (HTML, CSS, JS, font JetBrains Mono, intestazioni di sicurezza)
 src/index.js            Worker: API della pagina + controllo programmato (9:00 e 19:30 ora italiana d'inverno)
+src/fonti.js            Steam e Nintendo: prezzi, ricerca, schede, giochi gemelli, modalità multigiocatore
+src/verdetto.js         il consiglio «compra o aspetta»
+src/calendario.js       date dei saldi Steam (da aggiornare quando Valve ne annuncia di nuove)
 migrations/             schema del database D1
 strumenti/
   nuova-lista.mjs       crea una lista e stampa il suo link personale
@@ -58,6 +75,7 @@ In locale: `npm run db:locale`, `npm run nuova-lista -- "Prova" --locale`, `npm 
 ## Limiti
 
 - I prezzi CheapShark sono del mercato USA, in dollari: la pagina confronta dollari con dollari.
+- Il calendario dei saldi Steam va aggiornato a mano in `src/calendario.js`.
 - GitHub sospende le azioni programmate dopo 60 giorni senza attività nel repository: in quel caso
   si riattivano dalla scheda Actions.
 - Carattere: JetBrains Mono, licenza SIL Open Font License 1.1.

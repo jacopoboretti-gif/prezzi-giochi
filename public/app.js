@@ -10,6 +10,9 @@ const dataBreve = (iso) => new Date(iso).toLocaleDateString('it-IT', { day: 'num
 const oraBreve = (iso) => new Date(iso + (iso.length === 16 ? 'Z' : '')).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 const ORDINE_STATO = { minimo: 0, visto: 1, vicino: 2, sconto: 3, pieno: 4, attesa: 5 };
+const ORDINE_AZIONE = { compra: 0, valuta: 1, aspetta: 2 };
+const NOMI_AZIONE = { compra: 'Compra', aspetta: 'Aspetta', valuta: 'Valuta tu' };
+const dataLunga = (iso) => new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', timeZone: 'Europe/Rome' });
 const NOMI_STATO = { minimo: 'Minimo storico', visto: 'Minimo visto', vicino: 'Vicino al minimo', sconto: 'In offerta', pieno: 'Prezzo pieno', attesa: 'In attesa' };
 const CHIAVE = 'prezzi-giochi:link';
 
@@ -63,7 +66,7 @@ function mostraSenzaLink() {
 function riepilogo() {
   const g = dati.giochi;
   $('#n-seguiti').textContent = g.length;
-  $('#n-minimo').textContent = g.filter((x) => x.stato === 'minimo' || x.stato === 'visto').length;
+  $('#n-compra').textContent = g.filter((x) => x.verdetto?.azione === 'compra').length;
   $('#n-sconto').textContent = g.filter((x) => x.stato !== 'pieno' && x.stato !== 'attesa').length;
   const risparmio = g.reduce((s, x) => s + (x.negozio ? x.negozio.pieno - x.negozio.prezzo : 0), 0);
   $('#n-risparmio').textContent = eur.format(risparmio);
@@ -78,6 +81,18 @@ function riepilogo() {
     st.textContent = 'Primo controllo automatico alle 9:00 o alle 19:30';
   }
   $('#riga-avvisi').hidden = !dati.lista?.telegram;
+
+  // Banner dei saldi Steam (date ufficiali Valve)
+  const b = $('#banner-saldi'), sd = dati.saldi || {};
+  if (sd.in_corso) {
+    b.textContent = `${sd.in_corso.nome} di Steam in corso: finiscono il ${dataLunga(sd.in_corso.fine)}.`;
+    b.classList.add('is-attivo');
+  } else if (sd.prossimo) {
+    const t = sd.prossimo.tra_giorni;
+    b.textContent = `${sd.prossimo.nome} di Steam ${t <= 0 ? 'da stasera' : t === 1 ? 'da domani' : `tra ${t} giorni, dal ${dataLunga(sd.prossimo.inizio)}`}${sd.prossimo.stimato ? ' (data stimata)' : ''}.`;
+    b.classList.toggle('is-attivo', t <= 7);
+  }
+  b.hidden = !b.textContent;
   $('#avvisi').checked = !!dati.lista?.avvisi;
 }
 
@@ -139,6 +154,22 @@ function card(g) {
   const link = $('.gioco__link', n);
   if (g.link) link.href = g.link; else link.removeAttribute('href');
   link.textContent = g.titolo;
+
+  // Etichette: multigiocatore e amici che vogliono lo stesso gioco
+  const chips = $('.gioco__chips', n);
+  if (g.gruppo?.multi) chips.append(el('li', { class: 'chip' + (g.gruppo.coop ? ' chip--coop' : ''), text: g.gruppo.etichetta }));
+  if (g.amici?.length) chips.append(el('li', { class: 'chip chip--amici', text: `👥 anche ${g.amici.join(', ')}` }));
+  if (!chips.children.length) chips.remove();
+
+  // Verdetto: compra o aspetta, con il motivo
+  const v = g.verdetto;
+  const vd = $('.verdetto', n);
+  if (v) {
+    vd.dataset.azione = v.azione;
+    $('.verdetto__azione', vd).textContent = NOMI_AZIONE[v.azione] || v.azione;
+    $('.verdetto__breve', vd).textContent = v.breve;
+    $('.verdetto__motivo', vd).textContent = v.motivo;
+  } else vd.remove();
 
   // Prezzo nel negozio italiano (Steam o eShop), in euro
   const pr = $('.prezzo', n);
@@ -203,6 +234,35 @@ function card(g) {
 
   $('.andamento', n).replaceWith(grafico(g.storico || [], dove));
 
+  // Lo stesso gioco sull'altra piattaforma
+  const gem = $('.gemello', n), gm = g.gemello;
+  if (gm) {
+    const altro = gm.piattaforma === 'switch' ? (gm.sistema === 'Nintendo Switch 2' ? 'Switch 2' : 'Switch') : 'PC';
+    const gl = $('.gemello__link', gem);
+    if (gm.link) gl.href = gm.link; else gl.removeAttribute('href');
+    $('.gemello__dove', gem).textContent = `Anche su ${altro}:`;
+    const gp = gm.negozio;
+    $('.gemello__prezzo', gem).textContent = gp ? eur.format(gp.prezzo) : 'prezzo non disponibile';
+    if (gp?.sconto > 0) $('.gemello__sconto', gem).textContent = `-${gp.sconto}%`;
+    gl.setAttribute('aria-label', `${gm.titolo} su ${altro}: ${gp ? eur.format(gp.prezzo) : 'prezzo non disponibile'} (si apre il negozio)`);
+    if (gp && ng) {
+      const diff = Math.round((ng.prezzo - gp.prezzo) * 100) / 100;
+      const qui = sw ? 'Switch' : 'PC';
+      $('.gemello__confronto', gem).textContent = Math.abs(diff) < 0.5 ? 'Stesso prezzo'
+        : diff > 0 ? `Conviene ${altro}: ${eur.format(diff)} in meno` : `Conviene ${qui}: ${eur.format(-diff)} in meno`;
+      gem.dataset.conviene = diff >= 0.5 ? 'altro' : diff <= -0.5 ? 'qui' : 'pari';
+    }
+    const no = $('.gemello__no', gem);
+    no.setAttribute('aria-label', `${gm.titolo} su ${altro} non è lo stesso gioco: nascondi`);
+    no.addEventListener('click', async () => {
+      try {
+        dati = await api(`/api/giochi/${g.id}`, { method: 'PATCH', body: JSON.stringify({ gemello_no: true }) });
+        avviso(`Abbinamento nascosto per ${g.titolo}`);
+        disegna();
+      } catch (err) { avviso(err.message, true); }
+    });
+  } else gem.remove();
+
   // Prezzo obiettivo
   const form = $('.obiettivo', n);
   const inp = $('input', form);
@@ -238,7 +298,8 @@ function ordina(a, b) {
   if (m === 'prezzo') return (a.negozio?.prezzo ?? 1e9) - (b.negozio?.prezzo ?? 1e9);
   if (m === 'sconto') return sconto(b) - sconto(a);
   if (m === 'aggiunto') return (b.aggiunto || '').localeCompare(a.aggiunto || '');
-  return (ORDINE_STATO[a.stato] ?? 9) - (ORDINE_STATO[b.stato] ?? 9) || sconto(b) - sconto(a);
+  return (ORDINE_AZIONE[a.verdetto?.azione] ?? 9) - (ORDINE_AZIONE[b.verdetto?.azione] ?? 9)
+    || (ORDINE_STATO[a.stato] ?? 9) - (ORDINE_STATO[b.stato] ?? 9) || sconto(b) - sconto(a);
 }
 
 function disegna() {
@@ -249,11 +310,13 @@ function disegna() {
   const visibili = tutti
     .filter((g) => piatt === 'tutte' || g.piattaforma === piatt)
     .filter((g) => filtro === 'tutti'
+      || (filtro === 'compra' && g.verdetto?.azione === 'compra')
       || (filtro === 'minimo' && ['minimo', 'visto', 'vicino'].includes(g.stato))
       || (filtro === 'sconto' && g.stato !== 'pieno' && g.stato !== 'attesa')
       || (filtro === 'pieno' && g.stato === 'pieno'))
     .sort(ordina);
   griglia.replaceChildren(...visibili.map(card));
+  disegnaAmici();
   if (!tutti.length) {
     griglia.append(el('div', { class: 'vuoto' },
       el('strong', { text: 'La lista è vuota' }),
@@ -308,20 +371,89 @@ async function cerca(e) {
   }
 }
 
-async function segui(r, btn, li) {
+async function segui(r, btn, li, esito = '#cerca-esito') {
   btn.disabled = true;
   btn.textContent = 'Aggiungo…';
   try {
     dati = await api('/api/giochi', { method: 'POST', body: JSON.stringify({ piattaforma: r.piattaforma, codice: r.codice }) });
     btn.textContent = '✓ Nella lista';
-    li.classList.add('is-gia');
-    $('#cerca-esito').textContent = `${r.titolo} aggiunto alla lista.`;
+    li?.classList.add('is-gia');
+    $(esito).textContent = `${r.titolo} aggiunto alla lista.`;
     disegna();
   } catch (err) {
     btn.disabled = false;
     btn.textContent = '+ Segui';
-    $('#cerca-esito').textContent = err.message;
+    $(esito).textContent = err.message;
   }
+}
+
+// ── AMICI: RADAR CO-OP ───────────────────────────────────────
+function rigaGioco(g, extra) {
+  const sw = g.piattaforma === 'switch';
+  const piatt = sw ? (g.sistema === 'Nintendo Switch 2' ? 'Switch 2' : 'Switch') : 'PC';
+  const prezzo = g.negozio ? eur.format(g.negozio.prezzo) + (g.negozio.sconto > 0 ? ` (-${g.negozio.sconto}%)` : '') : '—';
+  const titolo = g.link ? el('a', { href: g.link, target: '_blank', rel: 'noopener', text: g.titolo }) : el('span', { text: g.titolo });
+  const li = el('li', { class: 'riga-amico' },
+    g.immagine ? el('img', { src: g.immagine, alt: '', loading: 'lazy', width: '92', height: '43' }) : el('span', { class: 'riga-amico__vuota' }),
+    el('span', { class: 'riga-amico__nome' }, titolo,
+      el('span', { class: 'riga-amico__info', text: [piatt, g.gruppo?.multi ? g.gruppo.etichetta : null, `${prezzo} su ${sw ? 'eShop' : 'Steam'}`].filter(Boolean).join(' · ') })),
+    extra);
+  return li;
+}
+
+function disegnaAmici() {
+  $('#mio-codice').textContent = dati.lista?.codice_amico || '––––-––––';
+  const box = $('#amici-lista');
+  const amici = dati.amici || [];
+  if (!amici.length) {
+    box.replaceChildren(el('div', { class: 'vuoto' },
+      el('strong', { text: 'Nessun amico collegato' }),
+      'Manda il tuo codice a un amico che usa Prezzi giochi, oppure inserisci qui sopra il suo.'));
+    return;
+  }
+  const perId = new Map(dati.giochi.map((g) => [g.id, g]));
+  box.replaceChildren(...amici.map((a) => {
+    const comuni = a.in_comune.map((id) => perId.get(id)).filter(Boolean)
+      .sort((x, y) => (ORDINE_AZIONE[x.verdetto?.azione] ?? 9) - (ORDINE_AZIONE[y.verdetto?.azione] ?? 9));
+    const scollega = el('button', { type: 'button', class: 'btn btn--togli btn--piccolo', text: 'Scollega' });
+    scollega.setAttribute('aria-label', `Scollega ${a.nome}`);
+    scollega.addEventListener('click', async () => {
+      try {
+        dati = await api(`/api/amici/${a.codice}`, { method: 'DELETE' });
+        $('#amici-esito').textContent = `${a.nome} scollegato.`;
+        disegna();
+        $('#titolo-amici').focus();
+      } catch (err) { $('#amici-esito').textContent = err.message; }
+    });
+
+    const caldi = comuni.filter((g) => g.verdetto?.azione === 'compra');
+    const allarme = caldi.length
+      ? el('p', { class: 'radar-allarme', text: `👥 ${caldi.map((g) => g.titolo).join(', ')}: lo volete in due ed è il momento di comprare. Organizzatevi!` })
+      : null;
+
+    const listaComuni = comuni.length
+      ? el('ul', { class: 'righe-amico' }, ...comuni.map((g) => {
+        const v = g.verdetto;
+        return rigaGioco(g, v ? el('span', { class: `mini-verdetto mini-verdetto--${v.azione}`, text: `${NOMI_AZIONE[v.azione]} · ${v.breve}` }) : null);
+      }))
+      : el('p', { class: 'nota', text: 'Ancora nessun gioco in comune.' });
+
+    const insieme = a.da_giocare_insieme || [];
+    const listaInsieme = insieme.length
+      ? el('ul', { class: 'righe-amico' }, ...insieme.map((g) => {
+        const btn = el('button', { type: 'button', class: 'btn btn--ghost btn--piccolo', text: '+ Segui' });
+        btn.setAttribute('aria-label', `Segui anche tu ${g.titolo}`);
+        btn.addEventListener('click', () => segui(g, btn, null, '#amici-esito'));
+        return rigaGioco(g, btn);
+      }))
+      : el('p', { class: 'nota', text: `Nella lista di ${a.nome} non ci sono altri giochi multigiocatore.` });
+
+    return el('article', { class: 'amico' },
+      el('header', { class: 'amico__testa' }, el('h3', { class: 'amico__nome', text: a.nome }), scollega),
+      allarme,
+      el('h4', { class: 'amico__sotto', text: `Li volete in due (${comuni.length})` }), listaComuni,
+      el('h4', { class: 'amico__sotto', text: `${a.nome} vuole anche, e si gioca insieme` }), listaInsieme);
+  }));
 }
 
 // ── AVVIO ────────────────────────────────────────────────────
@@ -360,6 +492,29 @@ document.addEventListener('DOMContentLoaded', async () => {
       dati = await api('/api/impostazioni', { method: 'POST', body: JSON.stringify({ avvisi: e.target.checked }) });
       riepilogo();
     } catch { e.target.checked = !e.target.checked; }
+  });
+  $('#collega').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const c = $('#codice-amico');
+    try {
+      dati = await api('/api/amici', { method: 'POST', body: JSON.stringify({ codice: c.value }) });
+      $('#amici-esito').textContent = 'Amico collegato.';
+      c.value = '';
+      disegna();
+    } catch (err) { $('#amici-esito').textContent = err.message; }
+  });
+  $('#copia-codice').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(dati.lista.codice_amico);
+      $('#amici-esito').textContent = 'Codice copiato: mandalo al tuo amico.';
+    } catch { $('#amici-esito').textContent = `Il tuo codice è ${dati.lista.codice_amico}`; }
+  });
+  $('#nuovo-codice').addEventListener('click', async () => {
+    try {
+      dati = await api('/api/amici/nuovo-codice', { method: 'POST' });
+      $('#amici-esito').textContent = 'Codice cambiato. Gli amici già collegati restano collegati.';
+      disegna();
+    } catch (err) { $('#amici-esito').textContent = err.message; }
   });
   $('#copia-link').addEventListener('click', async () => {
     try {

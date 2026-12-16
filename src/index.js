@@ -1,21 +1,30 @@
 // Prezzi giochi — Worker Cloudflare: API della pagina + controllo prezzi programmato.
 //
 // Fonti (nessuna chiave):
-//   Steam Italia      store.steampowered.com  prezzo in euro e sconto
+//   Steam Italia      store.steampowered.com  prezzo in euro, sconto, categorie co-op
 //   CheapShark        cheapshark.com          migliore offerta fra i negozi ufficiali PC + minimo storico ($, mercato USA).
 //                     CheapShark non accetta richieste dai Worker: i suoi dati li scarica GitHub Actions
 //                     (strumenti/cheapshark.mjs) e li consegna a /api/interno/pc con la CHIAVE_INTERNA.
 //   Nintendo eShop IT api.ec.nintendo.com      prezzo in euro, sconto e scadenza (Switch e Switch 2)
-//   Nintendo Europa   searching.nintendo-europe.com  ricerca dei giochi Switch
+//   Nintendo Europa   searching.nintendo-europe.com  ricerca, schede e numero di giocatori
 // Lo storico in euro lo costruisce il Worker stesso, un punto al giorno.
 //
 // Accesso: ogni lista ha un link segreto (…/#<token>). La pagina manda il token
 // nell'intestazione Authorization; nel database c'è solo il suo hash SHA-256.
+//
+// In più: verdetto "compra o aspetta" (verdetto.js + calendario.js), gemelli PC/Switch,
+// radar co-op fra liste di amici.
 
-const UA = 'PrezziGiochi/1.0 (+https://github.com)';
+import { aLotti, cercaGemello, cercaSteam, cercaSwitch, prezziEshop, prezziSteam, scheda } from './fonti.js';
+import { saldiSteam } from './calendario.js';
+import { verdetto } from './verdetto.js';
+
 const TOLLERANZA = 0.01;   // $: "minimo storico" se l'offerta è entro un centesimo dal minimo
 const VICINO = 0.10;       // "vicino al minimo" se entro il 10%
 const PAUSA_AGGIORNA = 5 * 60 * 1000;   // pulsante Aggiorna: al massimo ogni 5 minuti per lista
+const GEMELLI_PER_GIRO = 8;             // ricerche di gemelli per controllo (limite di richieste del piano gratuito)
+const RICERCA_GEMELLO_OGNI = 30;        // giorni: un gioco senza gemello si ricontrolla (arrivano nuove versioni)
+const TENTATIVI_AMICO = 20;             // codici amico sbagliati al giorno per lista
 
 // ── utilità ─────────────────────────────────────────────────────────────
 const json = (dati, status = 200) => new Response(JSON.stringify(dati), {
@@ -23,123 +32,28 @@ const json = (dati, status = 200) => new Response(JSON.stringify(dati), {
   headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
 });
 const errore = (status, messaggio) => json({ errore: messaggio }, status);
-
-async function scarica(url, tentativi = 2) {
-  let ultimo;
-  for (let i = 0; i < tentativi; i++) {
-    try {
-      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
-      if (r.ok) return await r.json();
-      ultimo = new Error(`${new URL(url).host} ${r.status}`);
-    } catch (e) { ultimo = e; }
-    await new Promise((ok) => setTimeout(ok, 800 * (i + 1)));
-  }
-  throw ultimo;
-}
-
-const aLotti = (lista, n) => Array.from({ length: Math.ceil(lista.length / n) }, (_, i) => lista.slice(i * n, i * n + n));
 const oggi = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
 const adesso = () => new Date().toISOString().slice(0, 16);
+const leggiJson = (t) => { try { return t ? JSON.parse(t) : null; } catch { return null; } };
+const segnaposti = (n) => Array(n).fill('?').join(',');
 
 async function sha256(testo) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(testo));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// ── fonti: Steam e CheapShark ─────────────────────────────────────────
-async function prezziSteam(appids) {
-  const fuori = {};
-  for (const lotto of aLotti(appids, 40)) {
-    const d = await scarica(`https://store.steampowered.com/api/appdetails?appids=${lotto.join(',')}&cc=it&l=italian&filters=price_overview`);
-    for (const a of lotto) {
-      const v = d?.[a];
-      const po = v?.success && v.data && !Array.isArray(v.data) ? v.data.price_overview : null;
-      fuori[a] = po && po.currency === 'EUR'
-        ? { prezzo: po.final / 100, pieno: po.initial / 100, sconto: po.discount_percent || 0 }
-        : null;
-    }
-  }
-  return fuori;
-}
-
-// ── fonti: Nintendo ───────────────────────────────────────────────────
-const SOLR = 'https://searching.nintendo-europe.com/it/select';
-const CAMPI_SOLR = 'title,nsuid_txt,url,image_url_h2x1_s,price_regular_f,price_discounted_f,price_has_discount_b,system_names_txt,playable_on_txt';
-const nsuidEU = (lista) => (lista || []).find((n) => n.startsWith('7001')) || null;
-const sistema = (d) => ((d.playable_on_txt || []).includes('BEE') ? 'Nintendo Switch 2' : 'Nintendo Switch');
-
-async function prezziEshop(nsuids) {
-  const fuori = {};
-  for (const lotto of aLotti(nsuids, 50)) {
-    const d = await scarica(`https://api.ec.nintendo.com/v1/price?country=IT&lang=it&ids=${lotto.join(',')}`);
-    for (const p of d?.prices || []) {
-      const pieno = p.regular_price && +p.regular_price.raw_value;
-      if (p.sales_status !== 'onsale' || !pieno) { fuori[p.title_id] = null; continue; }
-      const sc = p.discount_price;
-      const prezzo = sc ? +sc.raw_value : pieno;
-      fuori[p.title_id] = {
-        prezzo, pieno, sconto: sc ? Math.round((1 - prezzo / pieno) * 100) : 0,
-        fine: sc?.end_datetime || null,
-      };
-    }
-  }
-  return fuori;
-}
-
-function pulisciSolr(q) {
-  return q.replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
-async function cercaSwitch(q) {
-  const fq = 'type:GAME AND (playable_on_txt:HAC OR playable_on_txt:BEE) AND nsuid_txt:*';
-  const url = `${SOLR}?q=${encodeURIComponent(pulisciSolr(q))}&fq=${encodeURIComponent(fq)}&rows=12&wt=json&fl=${CAMPI_SOLR}`;
-  const d = await scarica(url);
-  return (d?.response?.docs || []).map((x) => ({
-    piattaforma: 'switch', codice: nsuidEU(x.nsuid_txt), titolo: x.title, sistema: sistema(x),
-    immagine: x.image_url_h2x1_s || null,
-    prezzo: x.price_has_discount_b ? x.price_discounted_f : (x.price_regular_f > 0 ? x.price_regular_f : null),
-    pieno: x.price_regular_f > 0 ? x.price_regular_f : null,
-  })).filter((x) => x.codice);
-}
-
-async function cercaSteam(q) {
-  const d = await scarica(`https://store.steampowered.com/api/storesearch/?l=italian&cc=IT&term=${encodeURIComponent(q)}`);
-  return (d?.items || []).filter((x) => x.type === 'app').map((x) => ({
-    piattaforma: 'steam', codice: String(x.id), titolo: x.name, sistema: 'PC · Steam',
-    immagine: x.tiny_image || null,
-    prezzo: x.price ? x.price.final / 100 : null,
-    pieno: x.price ? x.price.initial / 100 : null,
-  }));
-}
-
-// Scheda di un gioco presa dalla fonte, non dal browser: titolo e link non si possono falsificare.
-async function scheda(piattaforma, codice) {
-  if (piattaforma === 'steam') {
-    if (!/^\d{1,9}$/.test(codice)) return null;
-    const d = await scarica(`https://store.steampowered.com/api/appdetails?appids=${codice}&cc=it&l=italian&filters=basic`);
-    const v = d?.[codice];
-    if (!v?.success) return null;
-    return {
-      titolo: v.data.name, sistema: null,
-      immagine: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${codice}/header.jpg`,
-      link: `https://store.steampowered.com/app/${codice}/`,
-    };
-  }
-  if (!/^7001\d{10}$/.test(codice)) return null;
-  const d = await scarica(`${SOLR}?q=*&fq=${encodeURIComponent(`nsuid_txt:${codice}`)}&rows=1&wt=json&fl=${CAMPI_SOLR}`);
-  const x = d?.response?.docs?.[0];
-  if (!x) return null;
-  return {
-    titolo: x.title, sistema: sistema(x), immagine: x.image_url_h2x1_s || null,
-    link: x.url ? `https://www.nintendo.com${x.url}` : null,
-  };
+const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // niente 0/O, 1/I
+function nuovoCodiceAmico() {
+  const b = crypto.getRandomValues(new Uint8Array(8));
+  const c = [...b].map((x) => ALFABETO[x % ALFABETO.length]).join('');
+  return `${c.slice(0, 4)}-${c.slice(4)}`;
 }
 
 // ── stato di un gioco ─────────────────────────────────────────────────
 function classifica(g, negozio, cs, minVisto) {
   if (g.piattaforma === 'switch') {
     if (negozio?.sconto > 0 && minVisto != null && negozio.prezzo <= minVisto + 0.001) return 'visto';
-    return negozio?.sconto > 0 ? 'sconto' : (negozio ? 'pieno' : 'pieno');
+    return negozio?.sconto > 0 ? 'sconto' : 'pieno';
   }
   const b = cs?.migliore, atl = cs?.minimo;
   if (b && atl) {
@@ -151,11 +65,10 @@ function classifica(g, negozio, cs, minVisto) {
 }
 
 async function minimiVisti(db, ids) {
-  if (!ids.length) return {};
   const fuori = {};
   for (const lotto of aLotti(ids, 90)) {
     const { results } = await db.prepare(
-      `SELECT gioco_id, d, eur FROM storico WHERE eur IS NOT NULL AND gioco_id IN (${lotto.map(() => '?').join(',')}) ORDER BY d`,
+      `SELECT gioco_id, d, eur FROM storico WHERE eur IS NOT NULL AND gioco_id IN (${segnaposti(lotto.length)}) ORDER BY d`,
     ).bind(...lotto).all();
     for (const r of results) {
       const m = fuori[r.gioco_id] ||= { prezzo: r.eur, data: r.d, da: r.d };
@@ -165,50 +78,72 @@ async function minimiVisti(db, ids) {
   return fuori;
 }
 
-// Aggiorna i giochi indicati: prezzi, storico, stato. Restituisce i cambiamenti per gli avvisi.
-async function aggiornaGiochi(env, giochi, { giroAvvisi = false } = {}) {
-  const db = env.DB;
-  const steam = giochi.filter((g) => g.piattaforma === 'steam');
-  const sw = giochi.filter((g) => g.piattaforma === 'switch');
+// Cerca il gemello (stesso gioco sull'altra piattaforma) per i giochi che non l'hanno ancora cercato.
+async function cercaGemelli(db, giochi, massimo) {
+  const limite = new Date(Date.now() - RICERCA_GEMELLO_OGNI * 86_400_000).toISOString().slice(0, 10);
+  const daCercare = giochi.filter((g) => !g.gemello && (!g.gemello_cercato || g.gemello_cercato < limite)).slice(0, massimo);
+  for (const g of daCercare) {
+    let gm = null;
+    try { gm = await cercaGemello(g); } catch (e) { console.log('gemello non cercato', g.titolo, e.message); continue; }
+    g.gemello = gm ? JSON.stringify(gm) : null;
+    g.gemello_cercato = oggi();
+    await db.prepare('UPDATE giochi SET gemello = ?, gemello_cercato = ? WHERE id = ?').bind(g.gemello, g.gemello_cercato, g.id).run();
+  }
+}
 
+// Aggiorna i giochi indicati: prezzi (anche dei gemelli), storico, stato.
+// Con giroAvvisi restituisce i cambiamenti rispetto al giro programmato precedente.
+async function aggiornaGiochi(env, giochi, { giroAvvisi = false, gemelli = 2 } = {}) {
+  const db = env.DB;
+  await cercaGemelli(db, giochi, gemelli);
+
+  const steamIds = [], swIds = [];
+  for (const g of giochi) {
+    (g.piattaforma === 'steam' ? steamIds : swIds).push(g.codice);
+    const gm = leggiJson(g.gemello);
+    if (gm) (gm.piattaforma === 'steam' ? steamIds : swIds).push(gm.codice);
+  }
   const [pSteam, pSw] = await Promise.all([
-    steam.length ? prezziSteam(steam.map((g) => g.codice)) : {},
-    sw.length ? prezziEshop(sw.map((g) => g.codice)) : {},
+    steamIds.length ? prezziSteam(steamIds) : {},
+    swIds.length ? prezziEshop(swIds) : {},
   ]);
+  const prezzo = (p, c) => (p === 'steam' ? pSteam[c] : pSw[c]) ?? null;
 
   const giorno = oggi();
   const scritture = [];
   for (const g of giochi) {
-    const negozio = g.piattaforma === 'steam' ? pSteam[g.codice] : pSw[g.codice];
-    const cs = g.piattaforma === 'steam' && g.pc ? JSON.parse(g.pc) : null;
-    g._negozio = negozio; g._cs = cs;
+    g._negozio = prezzo(g.piattaforma, g.codice);
+    g._cs = g.piattaforma === 'steam' ? leggiJson(g.pc) : null;
+    const gm = leggiJson(g.gemello);
+    g._gemelloPrezzo = gm ? prezzo(gm.piattaforma, gm.codice) : null;
     scritture.push(db.prepare(
       `INSERT INTO storico (gioco_id, d, eur, usd) VALUES (?, ?, ?, ?)
        ON CONFLICT (gioco_id, d) DO UPDATE SET
          eur = CASE WHEN excluded.eur IS NULL THEN eur WHEN eur IS NULL THEN excluded.eur ELSE MIN(eur, excluded.eur) END,
          usd = CASE WHEN excluded.usd IS NULL THEN usd WHEN usd IS NULL THEN excluded.usd ELSE MIN(usd, excluded.usd) END`,
-    ).bind(g.id, giorno, negozio?.prezzo ?? null, cs?.migliore?.prezzo ?? null));
+    ).bind(g.id, giorno, g._negozio?.prezzo ?? null, g._cs?.migliore?.prezzo ?? null));
   }
-  if (scritture.length) await db.batch(scritture);
+  for (const lotto of aLotti(scritture, 50)) await db.batch(lotto);
 
   const minimi = await minimiVisti(db, giochi.map((g) => g.id));
   const cambi = [];
   const aggiorna = [];
   for (const g of giochi) {
     // Gli avvisi confrontano con l'ultimo giro programmato: un "Aggiorna" a mano non li fa perdere.
-    const avvisato = g.avvisato ? JSON.parse(g.avvisato) : null;
+    const avvisato = leggiJson(g.avvisato);
     const stato = classifica(g, g._negozio, g._cs, minimi[g.id]?.prezzo);
-    const dati = { negozio: g._negozio, cheapshark: g._cs };
+    const dati = JSON.stringify({ negozio: g._negozio, cheapshark: g._cs });
+    const gp = JSON.stringify(g._gemelloPrezzo);
     if (giroAvvisi) {
-      if (avvisato) cambi.push({ gioco: g, prima: avvisato, dopo: dati, stato });
-      aggiorna.push(db.prepare('UPDATE giochi SET stato = ?, dati = ?, aggiornato = ?, avvisato = ? WHERE id = ?')
-        .bind(stato, JSON.stringify(dati), adesso(), JSON.stringify({ stato, prezzo: g._negozio?.prezzo ?? null }), g.id));
+      if (avvisato) cambi.push({ gioco: g, prima: avvisato, dopo: { negozio: g._negozio, cheapshark: g._cs }, stato });
+      aggiorna.push(db.prepare('UPDATE giochi SET stato = ?, dati = ?, gemello_prezzo = ?, aggiornato = ?, avvisato = ? WHERE id = ?')
+        .bind(stato, dati, gp, adesso(), JSON.stringify({ stato, prezzo: g._negozio?.prezzo ?? null }), g.id));
     } else {
-      aggiorna.push(db.prepare('UPDATE giochi SET stato = ?, dati = ?, aggiornato = ? WHERE id = ?')
-        .bind(stato, JSON.stringify(dati), adesso(), g.id));
+      aggiorna.push(db.prepare('UPDATE giochi SET stato = ?, dati = ?, gemello_prezzo = ?, aggiornato = ? WHERE id = ?')
+        .bind(stato, dati, gp, adesso(), g.id));
     }
   }
-  if (aggiorna.length) await db.batch(aggiorna);
+  for (const lotto of aLotti(aggiorna, 50)) await db.batch(lotto);
   return cambi;
 }
 
@@ -216,16 +151,17 @@ async function aggiornaGiochi(env, giochi, { giroAvvisi = false } = {}) {
 const eur = (x) => x.toFixed(2).replace('.', ',') + ' €';
 const usd = (x) => '$ ' + x.toFixed(2).replace('.', ',');
 
-function righeAvviso(c, obiettivo) {
+function righeAvviso(c, obiettivo, amici) {
   const t = c.gioco.titolo, righe = [];
   const s = c.dopo.negozio, pp = c.prima?.prezzo;
   const dove = c.gioco.piattaforma === 'switch' ? 'eShop' : 'Steam';
-  if (c.stato === 'minimo' && c.prima.stato !== 'minimo') {
+  const conAmici = amici?.length ? ` 👥 Lo vuole anche ${amici.join(' e ')}: compratelo insieme!` : '';
+  if (c.stato === 'minimo' && c.prima.stato !== 'minimo' && c.dopo.cheapshark?.migliore) {
     const b = c.dopo.cheapshark.migliore;
-    righe.push(`🟢 ${t}: minimo storico! ${usd(b.prezzo)} su ${b.negozio} (-${b.sconto}%)`);
-  }
-  if (s && pp != null && s.prezzo < pp) {
-    righe.push(`⬇️ ${t} su ${dove}: ${eur(s.prezzo)} (era ${eur(pp)}, -${s.sconto}%)${c.stato === 'visto' ? ' — il più basso visto finora' : ''}`);
+    righe.push(`🟢 ${t}: minimo storico! ${usd(b.prezzo)} su ${b.negozio} (-${b.sconto}%)${conAmici}`);
+  } else if (s && pp != null && s.prezzo < pp) {
+    const visto = c.stato === 'visto' ? ' — il più basso visto finora' : '';
+    righe.push(`⬇️ ${t} su ${dove}: ${eur(s.prezzo)} (era ${eur(pp)}, -${s.sconto}%)${visto}${c.stato === 'visto' ? conAmici : ''}`);
   }
   if (obiettivo && s && s.prezzo <= obiettivo && !(pp != null && pp <= obiettivo)) {
     righe.push(`🎯 ${t}: ${eur(s.prezzo)} su ${dove}, sotto il tuo obiettivo di ${eur(obiettivo)}`);
@@ -241,7 +177,14 @@ async function mandaAvvisi(env, cambi, origine) {
   for (const l of liste) {
     const { results: seg } = await env.DB.prepare('SELECT gioco_id, obiettivo FROM seguiti WHERE lista_id = ?').bind(l.id).all();
     const ob = new Map(seg.map((s) => [s.gioco_id, s.obiettivo]));
-    const righe = cambi.filter((c) => ob.has(c.gioco.id)).flatMap((c) => righeAvviso(c, ob.get(c.gioco.id)));
+    // Radar co-op: quali amici seguono lo stesso gioco
+    const { results: comuni } = await env.DB.prepare(
+      `SELECT s.gioco_id, x.nome FROM amicizie a JOIN liste x ON x.id = a.b JOIN seguiti s ON s.lista_id = a.b WHERE a.a = ?`,
+    ).bind(l.id).all();
+    const amiciDi = new Map();
+    for (const r of comuni) (amiciDi.get(r.gioco_id) || amiciDi.set(r.gioco_id, []).get(r.gioco_id)).push(r.nome);
+    const righe = cambi.filter((c) => ob.has(c.gioco.id))
+      .flatMap((c) => righeAvviso(c, ob.get(c.gioco.id), amiciDi.get(c.gioco.id)));
     if (!righe.length) continue;
     try {
       await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
@@ -256,42 +199,96 @@ async function mandaAvvisi(env, cambi, origine) {
   }
 }
 
-// ── API ───────────────────────────────────────────────────────────────
+// ── stato di una lista, come lo vede la pagina ─────────────────────────
 async function lista(request, env) {
   const auth = request.headers.get('Authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   if (!/^[A-Za-z0-9_-]{30,80}$/.test(token)) return null;
-  return env.DB.prepare('SELECT id, nome, telegram_chat, avvisi FROM liste WHERE id = ?').bind(await sha256(token)).first();
+  return env.DB.prepare('SELECT id, nome, telegram_chat, avvisi, codice_amico FROM liste WHERE id = ?').bind(await sha256(token)).first();
+}
+
+async function codiceAmico(env, l) {
+  if (l.codice_amico) return l.codice_amico;
+  for (let i = 0; i < 5; i++) {
+    const c = nuovoCodiceAmico();
+    const r = await env.DB.prepare('UPDATE liste SET codice_amico = ? WHERE id = ? AND codice_amico IS NULL')
+      .bind(c, l.id).run().catch(() => null);   // collisione sull'indice unico: si riprova
+    if (r?.meta.changes) return (l.codice_amico = c);
+  }
+  throw new Error('codice amico non generato');
+}
+
+function vistaGioco(g, minimi, storico) {
+  const dati = leggiJson(g.dati) || {};
+  const gm = leggiJson(g.gemello);
+  return {
+    id: g.id, piattaforma: g.piattaforma, codice: g.codice, titolo: g.titolo, sistema: g.sistema,
+    immagine: g.immagine, link: g.link, stato: g.stato, aggiornato: g.aggiornato,
+    negozio: dati.negozio || null, cheapshark: dati.cheapshark || null,
+    gruppo: leggiJson(g.gruppo),
+    gemello: gm && !g.gemello_no ? { ...gm, negozio: leggiJson(g.gemello_prezzo) } : null,
+    minimo_visto: minimi?.[g.id] || null, obiettivo: g.obiettivo ?? null, aggiunto: g.aggiunto,
+    storico: storico ? (storico[g.id] || []).slice(-180) : undefined,
+  };
+}
+
+async function amiciDi(env, l, mieiIds) {
+  const { results: amici } = await env.DB.prepare(
+    'SELECT x.id, x.nome, x.codice_amico FROM amicizie a JOIN liste x ON x.id = a.b WHERE a.a = ? ORDER BY x.nome',
+  ).bind(l.id).all();
+  const miei = new Set(mieiIds);
+  const fuori = [];
+  for (const a of amici) {
+    const { results } = await env.DB.prepare(
+      'SELECT g.* FROM seguiti s JOIN giochi g ON g.id = s.gioco_id WHERE s.lista_id = ?',
+    ).bind(a.id).all();
+    const comuni = results.filter((g) => miei.has(g.id)).map((g) => g.id);
+    // Dalla lista dell'amico si vedono solo i giochi in comune e quelli multigiocatore:
+    // il resto della sua lista resta suo.
+    const insieme = results.filter((g) => !miei.has(g.id) && leggiJson(g.gruppo)?.multi)
+      .slice(0, 24).map((g) => {
+        const v = vistaGioco(g, null, null);
+        return { piattaforma: v.piattaforma, codice: v.codice, titolo: v.titolo, sistema: v.sistema, immagine: v.immagine, link: v.link, gruppo: v.gruppo, negozio: v.negozio, stato: v.stato };
+      });
+    fuori.push({ nome: a.nome, codice: a.codice_amico, in_comune: comuni, da_giocare_insieme: insieme });
+  }
+  return fuori;
 }
 
 async function statoLista(env, l) {
   const { results: giochi } = await env.DB.prepare(
-    `SELECT g.*, s.obiettivo, s.aggiunto FROM seguiti s JOIN giochi g ON g.id = s.gioco_id WHERE s.lista_id = ?`,
+    `SELECT g.*, s.obiettivo, s.aggiunto, s.gemello_no FROM seguiti s JOIN giochi g ON g.id = s.gioco_id WHERE s.lista_id = ?`,
   ).bind(l.id).all();
   const ids = giochi.map((g) => g.id);
   const storico = {};
   for (const lotto of aLotti(ids, 90)) {
     const { results } = await env.DB.prepare(
-      `SELECT gioco_id, d, eur, usd FROM storico WHERE gioco_id IN (${lotto.map(() => '?').join(',')}) ORDER BY d`,
+      `SELECT gioco_id, d, eur, usd FROM storico WHERE gioco_id IN (${segnaposti(lotto.length)}) ORDER BY d`,
     ).bind(...lotto).all();
     for (const r of results) (storico[r.gioco_id] ||= []).push({ d: r.d, eur: r.eur, usd: r.usd });
   }
   const minimi = await minimiVisti(env.DB, ids);
   const giro = await env.DB.prepare("SELECT valore FROM meta WHERE chiave = 'ultimo_giro'").first();
+  const saldi = saldiSteam();
+  const amici = await amiciDi(env, l, ids);
+  const nomiAmici = new Map();
+  for (const a of amici) for (const id of a.in_comune) (nomiAmici.get(id) || nomiAmici.set(id, []).get(id)).push(a.nome);
+
   return {
-    lista: { nome: l.nome, avvisi: !!l.avvisi, telegram: !!l.telegram_chat },
+    lista: { nome: l.nome, avvisi: !!l.avvisi, telegram: !!l.telegram_chat, codice_amico: await codiceAmico(env, l) },
     ultimo_giro: giro?.valore || null,
+    saldi,
+    amici,
     giochi: giochi.map((g) => {
-      const dati = g.dati ? JSON.parse(g.dati) : {};
-      return {
-        id: g.id, piattaforma: g.piattaforma, codice: g.codice, titolo: g.titolo, sistema: g.sistema,
-        immagine: g.immagine, link: g.link, stato: g.stato, aggiornato: g.aggiornato,
-        negozio: dati.negozio || null, cheapshark: dati.cheapshark || null,
-        minimo_visto: minimi[g.id] || null, obiettivo: g.obiettivo, aggiunto: g.aggiunto,
-        storico: (storico[g.id] || []).slice(-180),
-      };
+      const v = vistaGioco(g, minimi, storico);
+      return { ...v, amici: nomiAmici.get(g.id) || [], verdetto: verdetto(v, saldi) };
     }),
   };
+}
+
+// ── API ───────────────────────────────────────────────────────────────
+async function corpo(request) {
+  try { return await request.json(); } catch { return null; }
 }
 
 async function api(request, env, url) {
@@ -323,8 +320,8 @@ async function api(request, env, url) {
   }
 
   if (percorso === '/api/giochi' && metodo === 'POST') {
-    let d;
-    try { d = await request.json(); } catch { return errore(400, 'richiesta non valida'); }
+    const d = await corpo(request);
+    if (!d) return errore(400, 'richiesta non valida');
     const piattaforma = d.piattaforma === 'switch' ? 'switch' : 'steam';
     const codice = String(d.codice || '');
     const conta = await env.DB.prepare('SELECT COUNT(*) n FROM seguiti WHERE lista_id = ?').bind(l.id).first();
@@ -336,24 +333,30 @@ async function api(request, env, url) {
       try { s = await scheda(piattaforma, codice); } catch { return errore(502, 'Il negozio non risponde, riprova tra poco'); }
       if (!s) return errore(404, 'Gioco non trovato nel negozio');
       g = await env.DB.prepare(
-        'INSERT INTO giochi (piattaforma, codice, titolo, immagine, link, sistema) VALUES (?, ?, ?, ?, ?, ?) RETURNING *',
-      ).bind(piattaforma, codice, s.titolo, s.immagine, s.link, s.sistema).first();
+        'INSERT INTO giochi (piattaforma, codice, titolo, immagine, link, sistema, gruppo) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *',
+      ).bind(piattaforma, codice, s.titolo, s.immagine, s.link, s.sistema, JSON.stringify(s.gruppo)).first();
     }
     const r = await env.DB.prepare('INSERT OR IGNORE INTO seguiti (lista_id, gioco_id) VALUES (?, ?)').bind(l.id, g.id).run();
     if (!r.meta.changes) return errore(409, `${g.titolo} è già nella lista`);
     if (!g.aggiornato) {
-      try { await aggiornaGiochi(env, [g]); } catch (e) { console.log('primo prezzo non riuscito', e.message); }
+      try { await aggiornaGiochi(env, [g], { gemelli: 1 }); } catch (e) { console.log('primo prezzo non riuscito', e.message); }
     }
     return json(await statoLista(env, l));
   }
 
   const m = percorso.match(/^\/api\/giochi\/(\d+)$/);
   if (m && metodo === 'PATCH') {
-    let ob;
-    try { ob = (await request.json()).obiettivo; } catch { return errore(400, 'richiesta non valida'); }
-    ob = ob === null || ob === '' || ob === undefined ? null : Math.round(Number(ob) * 100) / 100;
-    if (ob !== null && !(ob > 0 && ob < 1000)) return errore(400, 'Prezzo obiettivo non valido');
-    await env.DB.prepare('UPDATE seguiti SET obiettivo = ? WHERE lista_id = ? AND gioco_id = ?').bind(ob, l.id, +m[1]).run();
+    const d = await corpo(request);
+    if (!d) return errore(400, 'richiesta non valida');
+    if ('obiettivo' in d) {
+      let ob = d.obiettivo;
+      ob = ob === null || ob === '' || ob === undefined ? null : Math.round(Number(ob) * 100) / 100;
+      if (ob !== null && !(ob > 0 && ob < 1000)) return errore(400, 'Prezzo obiettivo non valido');
+      await env.DB.prepare('UPDATE seguiti SET obiettivo = ? WHERE lista_id = ? AND gioco_id = ?').bind(ob, l.id, +m[1]).run();
+    }
+    if ('gemello_no' in d) {
+      await env.DB.prepare('UPDATE seguiti SET gemello_no = ? WHERE lista_id = ? AND gioco_id = ?').bind(d.gemello_no ? 1 : 0, l.id, +m[1]).run();
+    }
     return json(await statoLista(env, l));
   }
   if (m && metodo === 'DELETE') {
@@ -371,15 +374,53 @@ async function api(request, env, url) {
     const { results } = await env.DB.prepare(
       'SELECT g.* FROM giochi g JOIN seguiti s ON s.gioco_id = g.id WHERE s.lista_id = ?',
     ).bind(l.id).all();
-    try { await aggiornaGiochi(env, results); } catch { return errore(502, 'Una fonte non risponde, riprova tra poco'); }
+    try { await aggiornaGiochi(env, results, { gemelli: 3 }); } catch { return errore(502, 'Una fonte non risponde, riprova tra poco'); }
     return json(await statoLista(env, l));
   }
 
   if (percorso === '/api/impostazioni' && metodo === 'POST') {
-    let d;
-    try { d = await request.json(); } catch { return errore(400, 'richiesta non valida'); }
+    const d = await corpo(request);
+    if (!d) return errore(400, 'richiesta non valida');
     await env.DB.prepare('UPDATE liste SET avvisi = ? WHERE id = ?').bind(d.avvisi ? 1 : 0, l.id).run();
     return json(await statoLista(env, { ...l, avvisi: d.avvisi ? 1 : 0 }));
+  }
+
+  // ── amici ──
+  if (percorso === '/api/amici' && metodo === 'POST') {
+    const d = await corpo(request);
+    const codice = String(d?.codice || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const chiave = `amico:${l.id}:${oggi()}`;
+    const tentativi = +((await env.DB.prepare('SELECT valore FROM meta WHERE chiave = ?').bind(chiave).first())?.valore || 0);
+    if (tentativi >= TENTATIVI_AMICO) return errore(429, 'Troppi codici sbagliati oggi: riprova domani');
+    const amico = codice.length === 8
+      ? await env.DB.prepare('SELECT id, nome FROM liste WHERE codice_amico = ?').bind(`${codice.slice(0, 4)}-${codice.slice(4)}`).first()
+      : null;
+    if (!amico) {
+      await env.DB.prepare('INSERT OR REPLACE INTO meta (chiave, valore) VALUES (?, ?)').bind(chiave, String(tentativi + 1)).run();
+      return errore(404, 'Codice amico non trovato: controlla di averlo copiato tutto');
+    }
+    if (amico.id === l.id) return errore(400, 'Questo è il tuo codice: serve quello del tuo amico');
+    await env.DB.batch([
+      env.DB.prepare('INSERT OR IGNORE INTO amicizie (a, b) VALUES (?, ?)').bind(l.id, amico.id),
+      env.DB.prepare('INSERT OR IGNORE INTO amicizie (a, b) VALUES (?, ?)').bind(amico.id, l.id),
+    ]);
+    return json(await statoLista(env, l));
+  }
+  const ma = percorso.match(/^\/api\/amici\/([A-Z0-9]{4}-[A-Z0-9]{4})$/);
+  if (ma && metodo === 'DELETE') {
+    const amico = await env.DB.prepare('SELECT id FROM liste WHERE codice_amico = ?').bind(ma[1]).first();
+    if (amico) {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM amicizie WHERE a = ? AND b = ?').bind(l.id, amico.id),
+        env.DB.prepare('DELETE FROM amicizie WHERE a = ? AND b = ?').bind(amico.id, l.id),
+      ]);
+    }
+    return json(await statoLista(env, l));
+  }
+  if (percorso === '/api/amici/nuovo-codice' && metodo === 'POST') {
+    // Il codice cambia, le amicizie già fatte restano.
+    await env.DB.prepare('UPDATE liste SET codice_amico = NULL WHERE id = ?').bind(l.id).run();
+    return json(await statoLista(env, { ...l, codice_amico: null }));
   }
 
   return errore(404, 'non trovato');
@@ -403,8 +444,8 @@ async function interno(request, env, percorso, metodo) {
     return json(results);
   }
   if (percorso === '/api/interno/pc' && metodo === 'POST') {
-    let d;
-    try { d = await request.json(); } catch { return errore(400, 'richiesta non valida'); }
+    const d = await corpo(request);
+    if (!d) return errore(400, 'richiesta non valida');
     const scritture = (d.giochi || []).slice(0, 2000).map((g) => env.DB.prepare(
       "UPDATE giochi SET cs_id = COALESCE(?, cs_id), pc = ? WHERE id = ? AND piattaforma = 'steam'",
     ).bind(g.cs_id ? String(g.cs_id).slice(0, 20) : null, JSON.stringify({
@@ -421,8 +462,10 @@ async function giro(env, origine) {
   const { results } = await env.DB.prepare(
     'SELECT * FROM giochi WHERE id IN (SELECT DISTINCT gioco_id FROM seguiti)',
   ).all();
-  const cambi = await aggiornaGiochi(env, results, { giroAvvisi: true });
+  const cambi = await aggiornaGiochi(env, results, { giroAvvisi: true, gemelli: GEMELLI_PER_GIRO });
   await env.DB.prepare("INSERT OR REPLACE INTO meta (chiave, valore) VALUES ('ultimo_giro', ?)").bind(adesso()).run();
+  // Pulizia: tentativi di codici amico dei giorni passati
+  await env.DB.prepare("DELETE FROM meta WHERE chiave LIKE 'amico:%' AND chiave NOT LIKE ?").bind(`%:${oggi()}`).run();
   await mandaAvvisi(env, cambi, origine);
   console.log(`giro: ${results.length} giochi aggiornati`);
 }
