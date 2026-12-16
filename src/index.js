@@ -9,6 +9,8 @@
 //                     storico Steam per la stima ai saldi. Se manca o non risponde, valgono i dati CheapShark.
 //   Nintendo eShop IT api.ec.nintendo.com      prezzo in euro, sconto e scadenza (Switch e Switch 2)
 //   Nintendo Europa   searching.nintendo-europe.com  ricerca, schede e numero di giocatori
+//   Epic Games Store  giochi gratis della settimana e in arrivo (fonte ufficiale)
+//   GamerPower        gamerpower.com/api  giochi regalati negli altri negozi (chiede un link a GamerPower.com)
 // Lo storico in euro lo costruisce il Worker stesso, un punto al giorno.
 //
 // Accesso: ogni lista ha un link segreto (…/#<token>). La pagina manda il token
@@ -16,7 +18,7 @@
 //
 // In più: verdetto "compra o aspetta" (verdetto.js + calendario.js), gemelli PC/Switch,
 // radar co-op fra liste di amici, guardiano del rimborso (rimborso.js), stima del prezzo ai saldi
-// (stima.js, con lo storico di IsThereAnyDeal), piano acquisti col budget (piano.js).
+// (stima.js, con lo storico di IsThereAnyDeal), piano acquisti col budget (piano.js), giochi regalati (regali.js).
 
 import { aLotti, cercaGemello, cercaSteam, cercaSwitch, idItad, prezziEshop, prezziItad, prezziSteam, scheda, storicoSteamItad } from './fonti.js';
 import { saldiSteam } from './calendario.js';
@@ -24,6 +26,7 @@ import { verdetto } from './verdetto.js';
 import { guardia, rigaAvvisoRimborso } from './rimborso.js';
 import { minimiPerStagione, stimaSaldo } from './stima.js';
 import { piano } from './piano.js';
+import { minore, normalizza, tuttiRegali } from './regali.js';
 
 const TOLLERANZA = 0.01;   // $: "minimo storico" se l'offerta è entro un centesimo dal minimo
 const VICINO = 0.10;       // "vicino al minimo" se entro il 10%
@@ -33,6 +36,8 @@ const RICERCA_GEMELLO_OGNI = 30;        // giorni: un gioco senza gemello si ric
 const TENTATIVI_AMICO = 20;             // codici amico sbagliati al giorno per lista
 const STAGIONI_PER_GIRO = 15;           // storici ITAD per controllo (1 richiesta a gioco; limite 100 ogni 5 minuti)
 const STAGIONI_OGNI = 20;               // giorni: lo storico per stagione si ricalcola (dopo ogni saldo cambia)
+const REGALI_OGNI = 6 * 3600 * 1000;    // i regali si ricontrollano anche aprendo la pagina, se più vecchi di 6 ore
+const REGALI_AVVISO_MAX = 6;            // regali nuovi per messaggio Telegram (prima quelli della lista e i più ricchi)
 
 // ── utilità ─────────────────────────────────────────────────────────────
 const json = (dati, status = 200) => new Response(JSON.stringify(dati), {
@@ -129,6 +134,45 @@ async function aggiornaStagioni(env, giochi, massimo) {
   }
   return fatti;
 }
+
+// ── giochi regalati ────────────────────────────────────────────────────
+async function aggiornaRegali(env) {
+  const { regali, fonti } = await tuttiRegali();
+  const ora = adesso();
+  const scritture = regali.map((r) => env.DB.prepare(
+    `INSERT INTO regali (id, fonte, titolo, negozio, piattaforma, immagine, link, valore, valuta, inizio, fine, stato, nota, primo, visto)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET titolo = excluded.titolo, negozio = excluded.negozio, piattaforma = excluded.piattaforma,
+       immagine = excluded.immagine, link = excluded.link, valore = excluded.valore, valuta = excluded.valuta, inizio = excluded.inizio,
+       fine = excluded.fine, stato = excluded.stato, nota = excluded.nota, visto = excluded.visto`,
+  ).bind(r.id, r.fonte, r.titolo, r.negozio, r.piattaforma, r.immagine, r.link, r.valore, r.valuta, r.inizio, r.fine, r.stato, r.nota, ora, ora));
+  // Un regalo che la sua fonte non elenca più è finito; quelli scaduti si tolgono comunque.
+  for (const f of fonti) scritture.push(env.DB.prepare('DELETE FROM regali WHERE fonte = ? AND visto < ?').bind(f, ora));
+  scritture.push(env.DB.prepare("DELETE FROM regali WHERE stato = 'ora' AND fine IS NOT NULL AND fine < ?").bind(ora));
+  scritture.push(env.DB.prepare('DELETE FROM regali_presi WHERE regalo_id NOT IN (SELECT id FROM regali)'));
+  scritture.push(env.DB.prepare("INSERT OR REPLACE INTO meta (chiave, valore) VALUES ('regali_preso', ?)").bind(String(Date.now())));
+  for (const lotto of aLotti(scritture, 50)) await env.DB.batch(lotto);
+  return regali.length;
+}
+
+async function regaliAttivi(env) {
+  const { results } = await env.DB.prepare(
+    "SELECT * FROM regali WHERE stato = 'prossimo' OR fine IS NULL OR fine > ? ORDER BY stato, fine IS NULL, fine",
+  ).bind(adesso()).all();
+  return results;
+}
+
+/** Regalo attivo per un gioco della lista (stesso titolo e piattaforma). */
+function regaloPer(g, perTitolo) {
+  const r = perTitolo.get(normalizza(g.titolo));
+  return r && r.stato === 'ora' && r.piattaforma === (g.piattaforma === 'switch' ? 'switch' : 'pc') ? r : null;
+}
+
+const vistaRegalo = (r) => ({
+  id: r.id, titolo: r.titolo, negozio: r.negozio, piattaforma: r.piattaforma, immagine: r.immagine, link: r.link,
+  valore: r.valore, valuta: r.valuta, inizio: r.inizio, fine: r.fine, stato: r.stato, nota: r.nota, fonte: r.fonte,
+  minore: minore(r), nuovo: Date.now() - Date.parse(r.primo + 'Z') < 2 * 86_400_000,
+});
 
 // Cerca il gemello (stesso gioco sull'altra piattaforma) per i giochi che non l'hanno ancora cercato.
 async function cercaGemelli(db, giochi, massimo) {
@@ -243,8 +287,22 @@ async function righeRimborso(env, listaId) {
   return { righe, segna };
 }
 
+function righeRegali(nuovi, titoliLista) {
+  const euro = (r) => r.valore ? ` (valeva ${r.valuta === 'EUR' ? eur(r.valore) : '$ ' + r.valore.toFixed(2).replace('.', ',')})` : '';
+  const fino = (r) => r.fine ? ` fino al ${new Date(r.fine).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', timeZone: 'Europe/Rome' })}` : '';
+  const tuoi = nuovi.filter((r) => titoliLista.has(normalizza(r.titolo)));
+  const altri = nuovi.filter((r) => !tuoi.includes(r) && !minore(r)).sort((a, b) => (b.valore || 0) - (a.valore || 0));
+  return [
+    ...tuoi.map((r) => `🎁⭐ GRATIS un gioco della tua lista: ${r.titolo} su ${r.negozio}${fino(r)} → ${r.link}`),
+    ...altri.slice(0, Math.max(0, REGALI_AVVISO_MAX - tuoi.length)).map((r) => `🎁 Gratis su ${r.negozio}: ${r.titolo}${euro(r)}${fino(r)} → ${r.link}`),
+  ];
+}
+
 async function mandaAvvisi(env, cambi, origine) {
   if (!env.TELEGRAM_BOT_TOKEN) return;
+  const { results: nuoviRegali } = await env.DB.prepare(
+    "SELECT * FROM regali WHERE stato = 'ora' AND avvisato = 0 AND (fine IS NULL OR fine > ?)",
+  ).bind(adesso()).all();
   const { results: liste } = await env.DB.prepare(
     "SELECT id, telegram_chat FROM liste WHERE avvisi = 1 AND telegram_chat IS NOT NULL AND telegram_chat != ''",
   ).all();
@@ -258,8 +316,10 @@ async function mandaAvvisi(env, cambi, origine) {
     const amiciDi = new Map();
     for (const r of comuni) (amiciDi.get(r.gioco_id) || amiciDi.set(r.gioco_id, []).get(r.gioco_id)).push(r.nome);
     const rimborsi = await righeRimborso(env, l.id);
+    const { results: titoli } = await env.DB.prepare('SELECT g.titolo FROM seguiti s JOIN giochi g ON g.id = s.gioco_id WHERE s.lista_id = ?').bind(l.id).all();
     const righe = [...rimborsi.righe, ...cambi.filter((c) => ob.has(c.gioco.id))
-      .flatMap((c) => righeAvviso(c, ob.get(c.gioco.id), amiciDi.get(c.gioco.id)))];
+      .flatMap((c) => righeAvviso(c, ob.get(c.gioco.id), amiciDi.get(c.gioco.id))),
+      ...righeRegali(nuoviRegali, new Set(titoli.map((t) => normalizza(t.titolo))))];
     if (!righe.length) continue;
     try {
       const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
@@ -274,6 +334,8 @@ async function mandaAvvisi(env, cambi, origine) {
       if (rimborsi.segna.length) await env.DB.batch(rimborsi.segna);   // solo se il messaggio è partito
     } catch (e) { console.log('Telegram non raggiunto', e.message); }
   }
+  // Ogni regalo si annuncia una volta sola, anche se un messaggio non è partito.
+  if (nuoviRegali.length) await env.DB.batch(nuoviRegali.map((r) => env.DB.prepare('UPDATE regali SET avvisato = 1 WHERE id = ?').bind(r.id)));
 }
 
 // ── stato di una lista, come lo vede la pagina ─────────────────────────
@@ -362,8 +424,20 @@ async function statoLista(env, l) {
     for (const id of a.hanno) aggiungi(nomiHanno, id, a.nome);
   }
   const prossimoSaldo = saldi.in_corso || saldi.prossimo;
+  // Regali: si ricontrollano qui se il giro programmato è lontano (mai bloccante).
+  const preso = await env.DB.prepare("SELECT valore FROM meta WHERE chiave = 'regali_preso'").first();
+  if (!preso || Date.now() - +preso.valore > REGALI_OGNI) {
+    try { await aggiornaRegali(env); } catch (e) { console.log('regali non aggiornati', e.message); }
+  }
+  const regali = await regaliAttivi(env);
+  const { results: presi } = await env.DB.prepare('SELECT regalo_id FROM regali_presi WHERE lista_id = ?').bind(l.id).all();
+  const giaPresi = new Set(presi.map((r) => r.regalo_id));
+  const perTitolo = new Map();
+  for (const r of regali) if (r.stato === 'ora' && !perTitolo.has(normalizza(r.titolo))) perTitolo.set(normalizza(r.titolo), r);
   const viste = giochi.map((g) => {
     const v = vistaGioco(g, minimi, storico);
+    const r = !g.comprato_il && regaloPer(g, perTitolo);
+    v.regalo = r ? { id: r.id, negozio: r.negozio, fine: r.fine, link: r.link, preso: giaPresi.has(r.id) } : null;
     v.amici = nomiAmici.get(g.id) || [];
     v.amici_hanno = nomiHanno.get(g.id) || [];
     v.stima = v.piattaforma === 'steam' ? stimaSaldo(v.stagioni, prossimoSaldo) : null;
@@ -378,8 +452,12 @@ async function statoLista(env, l) {
     ultimo_giro: giro?.valore || null,
     saldi,
     amici,
-    piano: piano(viste, { budget: l.budget ?? null, spesoMese }),
+    piano: piano(viste.filter((v) => !v.regalo), { budget: l.budget ?? null, spesoMese }),
     giochi: viste.map(({ stagioni, ...v }) => v),
+    regali: regali.map((r) => {
+      const giochiLista = viste.filter((v) => v.regalo?.id === r.id).map((v) => v.titolo);
+      return { ...vistaRegalo(r), preso: giaPresi.has(r.id), in_lista: giochiLista[0] || null };
+    }),
   };
 }
 
@@ -484,6 +562,17 @@ async function api(request, env, url) {
     return json(await statoLista(env, l));
   }
 
+  const mr = percorso.match(/^\/api\/regali\/((?:epic|gp)-[A-Za-z0-9_-]{1,64})$/);
+  if (mr && metodo === 'PATCH') {
+    const d = await corpo(request);
+    if (!d || !('preso' in d)) return errore(400, 'richiesta non valida');
+    const r = await env.DB.prepare('SELECT id FROM regali WHERE id = ?').bind(mr[1]).first();
+    if (!r) return errore(404, 'Questo regalo non è più disponibile');
+    await env.DB.prepare(d.preso ? 'INSERT OR IGNORE INTO regali_presi (lista_id, regalo_id) VALUES (?, ?)' : 'DELETE FROM regali_presi WHERE lista_id = ? AND regalo_id = ?')
+      .bind(l.id, r.id).run();
+    return json(await statoLista(env, l));
+  }
+
   if (percorso === '/api/aggiorna' && metodo === 'POST') {
     const chiave = `aggiorna:${l.id}`;
     const ultimo = await env.DB.prepare('SELECT valore FROM meta WHERE chiave = ?').bind(chiave).first();
@@ -494,6 +583,7 @@ async function api(request, env, url) {
     const { results } = await env.DB.prepare(
       'SELECT g.* FROM giochi g JOIN seguiti s ON s.gioco_id = g.id WHERE s.lista_id = ?',
     ).bind(l.id).all();
+    try { await aggiornaRegali(env); } catch (e) { console.log('regali non aggiornati', e.message); }
     try { await aggiornaGiochi(env, results, { gemelli: 3 }); } catch { return errore(502, 'Una fonte non risponde, riprova tra poco'); }
     return json(await statoLista(env, l));
   }
@@ -593,11 +683,13 @@ async function giro(env, origine) {
   ).all();
   const cambi = await aggiornaGiochi(env, results, { giroAvvisi: true, gemelli: GEMELLI_PER_GIRO });
   const stagioni = await aggiornaStagioni(env, results, STAGIONI_PER_GIRO);
+  let regali = 0;
+  try { regali = await aggiornaRegali(env); } catch (e) { console.log('regali non aggiornati', e.message); }
   await env.DB.prepare("INSERT OR REPLACE INTO meta (chiave, valore) VALUES ('ultimo_giro', ?)").bind(adesso()).run();
   // Pulizia: tentativi di codici amico dei giorni passati
   await env.DB.prepare("DELETE FROM meta WHERE chiave LIKE 'amico:%' AND chiave NOT LIKE ?").bind(`%:${oggi()}`).run();
   await mandaAvvisi(env, cambi, origine);
-  console.log(`giro: ${results.length} giochi aggiornati${env.ITAD_KEY ? `, ${stagioni} storici ITAD` : ''}`);
+  console.log(`giro: ${results.length} giochi aggiornati${env.ITAD_KEY ? `, ${stagioni} storici ITAD` : ''}, ${regali} regali`);
 }
 
 export default {

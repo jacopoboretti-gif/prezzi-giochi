@@ -23,6 +23,7 @@
         <a class="nav__logo" href="#cima">Prezzi giochi</a>
         <ul class="nav__links">
           <li><a href="#lista">Lista</a></li>
+          <li><a href="#gratis">Gratis</a></li>
           <li><a href="#aggiungi">Aggiungi</a></li>
           <li><a href="#piano">Piano</a></li>
           <li><a href="#amici">Amici</a></li>
@@ -137,6 +138,24 @@
 
       <hr class="divider" />
 
+      <!-- ── GIOCHI REGALATI ──────────────────────────────── -->
+      <section class="sezione" id="gratis" aria-labelledby="titolo-gratis">
+        <div class="container">
+          <span class="label">Gratis</span>
+          <h2 class="sezione__titolo" id="titolo-gratis" tabindex="-1">Giochi regalati adesso</h2>
+          <p class="testo">I giochi che i negozi regalano in questo momento: Epic ogni settimana, ma anche Steam, GOG e gli altri. Si prendono gratis e restano tuoi per sempre. Se uno è nella tua lista te lo segnalo in cima, e con gli avvisi attivi arriva su Telegram. Segna quelli che hai già preso per non vederli più in mezzo.</p>
+          <label class="interruttore gratis__interruttore">
+            <input type="checkbox" id="nascondi-presi" role="switch" checked />
+            <span class="interruttore__pista" aria-hidden="true"></span>
+            <span>Nascondi quelli che ho già preso</span>
+          </label>
+          <p class="nota" id="gratis-esito" role="status"></p>
+          <div id="gratis-contenuto"></div>
+        </div>
+      </section>
+
+      <hr class="divider" />
+
       <!-- ── PIANO ACQUISTI ───────────────────────────────── -->
       <section class="sezione" id="piano" aria-labelledby="titolo-piano">
         <div class="container">
@@ -228,6 +247,11 @@
             <p class="card__desc">Se un gioco esiste sia su Steam sia sull'eShop, la card mostra il prezzo dell'altra versione in euro e dove conviene oggi. L'abbinamento si fa solo con titoli identici; se sbaglia, lo nascondi con un clic.</p>
           </article>
           <article class="card">
+            <span class="card__badge">Gratis · Epic + GamerPower</span>
+            <h3 class="card__title">Giochi regalati</h3>
+            <p class="card__desc">I regali di Epic arrivano dalla <em>fonte ufficiale di Epic</em>, compresi quelli della settimana dopo. Quelli degli altri negozi (Steam, GOG, itch.io, IndieGala…) da <a href="https://www.gamerpower.com/" rel="noopener">GamerPower</a>. Solo giochi interi per PC e Switch, niente DLC né oggetti. Si controllano due volte al giorno e ogni volta che apri la pagina, se l'ultimo controllo ha più di 6 ore.</p>
+          </article>
+          <article class="card">
             <span class="card__badge">Stati</span>
             <h3 class="card__title">Come leggere le etichette</h3>
             <ul class="card__lista legenda">
@@ -244,7 +268,7 @@
           <label class="interruttore" id="riga-avvisi" hidden>
             <input type="checkbox" id="avvisi" role="switch" />
             <span class="interruttore__pista" aria-hidden="true"></span>
-            <span>Avvisami su Telegram quando un gioco tocca il minimo, cala di prezzo o scende sotto il mio obiettivo</span>
+            <span>Avvisami su Telegram quando un gioco tocca il minimo, cala di prezzo, scende sotto il mio obiettivo o viene regalato</span>
           </label>
           <div class="link-personale">
             <p>Per aprire la lista su un altro dispositivo usa il tuo link personale. Non condividerlo: chi lo ha può modificare la lista.</p>
@@ -259,7 +283,7 @@
   <footer class="footer">
     <div class="container footer__inner">
       <span>Prezzi giochi<span class="cursore">_</span> · progetto personale</span>
-      <span>Dati: <a href="https://store.steampowered.com/" rel="noopener">Steam</a>, <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a>, <a href="https://www.cheapshark.com/" rel="noopener">CheapShark</a> e <a href="https://www.nintendo.com/it-it/" rel="noopener">Nintendo eShop</a>. Non affiliato.</span>
+      <span>Dati: <a href="https://store.steampowered.com/" rel="noopener">Steam</a>, <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a>, <a href="https://www.cheapshark.com/" rel="noopener">CheapShark</a>, <a href="https://www.nintendo.com/it-it/" rel="noopener">Nintendo eShop</a>, <a href="https://store.epicgames.com/it/free-games" rel="noopener">Epic Games Store</a>. Giochi regalati: <a href="https://www.gamerpower.com/" rel="noopener">GamerPower</a>. Non affiliato.</span>
     </div>
   </footer>
 

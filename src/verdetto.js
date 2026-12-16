@@ -121,6 +121,16 @@ export function verdetto(g, saldi) {
   if (g.comprato) {
     return { azione: g.comprato.rimborso ? 'rimborso' : 'comprato', breve: g.comprato.breve, motivo: g.comprato.motivo };
   }
+  // Regalato adesso da qualche negozio: niente da comprare.
+  if (g.regalo) {
+    const r = g.regalo;
+    const altroNegozio = g.piattaforma === 'steam' && r.negozio !== 'Steam' ? ` È la versione ${r.negozio}, non quella Steam.` : '';
+    const ore = r.fine ? (Date.parse(r.fine) - Date.now()) / 36e5 : null;
+    // L'ora esatta solo quando la fonte la dà con il fuso (Epic); GamerPower indica solo il giorno.
+    const alle = ore != null && ore < 48 && r.fine.endsWith('Z') ? ` alle ${new Date(r.fine).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' })}` : '';
+    return { azione: 'gratis', breve: ore != null && ore < 48 ? 'Gratis, ancora per poco' : 'Gratis adesso',
+      motivo: `${r.negozio} lo regala${r.fine ? ` fino al ${data(r.fine)}${alle}` : ''}: lo prendi e resta tuo per sempre.${altroNegozio}${r.preso ? ' L\'hai già preso.' : ''}` };
+  }
   if (g.stato === 'attesa') return { azione: 'valuta', breve: 'Prezzi in arrivo', motivo: 'Il primo controllo è in corso.' };
   const v = g.piattaforma === 'switch' ? nintendo(g) : pc(g, saldi);
   // Co-op: un amico ce l'ha già, quindi la tua copia basta per giocare insieme.

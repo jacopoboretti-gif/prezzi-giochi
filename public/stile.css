@@ -637,6 +637,39 @@ input::placeholder { color: var(--text-muted); opacity: 1; }
 .riga-piano__prezzo.is-stima { color: var(--lime); }
 .mini-verdetto--ha { color: var(--lime); }
 
+/* ── 15. GIOCHI REGALATI ──────────────────────────────────── */
+.gratis__interruttore { margin: var(--space-sm) 0 0; }
+.regali {
+  display: grid; gap: var(--space-sm); margin-top: var(--space-sm);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+}
+.regalo {
+  display: flex; flex-direction: column; background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius); overflow: hidden;
+}
+.regalo.is-tuo { border-color: var(--accent); box-shadow: 0 0 18px rgba(62, 224, 127, 0.25); }
+.regalo.is-preso { opacity: 0.6; }
+.regalo.is-prossimo { border-style: dashed; }
+.regalo__img { display: block; width: 100%; height: auto; aspect-ratio: 460 / 215; object-fit: cover; background: var(--bg-elevated); }
+.regalo__img--vuota { display: grid; place-items: center; font-size: 2rem; font-weight: 700; color: var(--text-muted); }
+.regalo__corpo { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.7rem 0.8rem 0.8rem; flex: 1; }
+.regalo__titolo { font-size: 0.88rem; font-weight: 700; line-height: 1.35; }
+.regalo__titolo a { color: inherit; text-decoration: none; }
+.regalo__titolo a:hover, .regalo__titolo a:focus-visible { text-decoration: underline; }
+.regalo__dove { font-size: 0.74rem; color: var(--text-secondary); }
+.regalo__valore { font-size: 0.72rem; color: var(--text-muted); }
+.regalo .gioco__chips { margin: 0; }
+.regalo__azioni { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: auto; padding-top: 0.35rem; }
+.regalo__preso[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.regali__minori { margin-top: var(--space-md); }
+.regali__minori summary { cursor: pointer; font-size: 0.8rem; color: var(--text-secondary); min-height: 2.75rem; display: flex; align-items: center; }
+.regali__minori summary:hover { color: var(--text-primary); }
+.chip--gratis { border-color: var(--accent); color: var(--accent); }
+.chip--gratis a { color: inherit; text-decoration: none; }
+.chip--gratis a:hover, .chip--gratis a:focus-visible { text-decoration: underline; }
+.verdetto[data-azione="gratis"] { border-left-color: var(--accent); background: rgba(62, 224, 127, 0.1); }
+.verdetto[data-azione="gratis"] .verdetto__azione { background: var(--accent); color: var(--on-accent); border-color: var(--accent); box-shadow: 0 0 12px rgba(62, 224, 127, 0.45); }
+
 /* ── 11. SCHERMI PICCOLI ──────────────────────────────────── */
 @media (max-width: 820px) {
   .nav__links { display: none; }
@@ -655,3 +688,4 @@ input::placeholder { color: var(--text-muted); opacity: 1; }
   .risultato .btn { grid-column: 1 / -1; }
   .gioco__corpo { padding: var(--space-sm) 1rem 1rem; }
 }
+.mini-verdetto--gratis { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }

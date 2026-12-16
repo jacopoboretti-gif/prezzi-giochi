@@ -10,8 +10,9 @@ const dataBreve = (iso) => new Date(iso).toLocaleDateString('it-IT', { day: 'num
 const oraBreve = (iso) => new Date(iso + (iso.length === 16 ? 'Z' : '')).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 const ORDINE_STATO = { minimo: 0, visto: 1, vicino: 2, sconto: 3, pieno: 4, attesa: 5 };
-const ORDINE_AZIONE = { rimborso: -1, compra: 0, valuta: 1, aspetta: 2, comprato: 8 };
-const NOMI_AZIONE = { compra: 'Compra', aspetta: 'Aspetta', valuta: 'Valuta tu', rimborso: 'Rimborso', comprato: 'Comprato' };
+const ORDINE_AZIONE = { gratis: -2, rimborso: -1, compra: 0, valuta: 1, aspetta: 2, comprato: 8 };
+const NOMI_AZIONE = { gratis: 'Gratis', compra: 'Compra', aspetta: 'Aspetta', valuta: 'Valuta tu', rimborso: 'Rimborso', comprato: 'Comprato' };
+const PREFS_PRESI = 'prezzi-giochi:nascondi-presi';
 const oggiRoma = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
 const dataLunga = (iso) => new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', timeZone: 'Europe/Rome' });
 const NOMI_STATO = { minimo: 'Minimo storico', visto: 'Minimo visto', vicino: 'Vicino al minimo', sconto: 'In offerta', pieno: 'Prezzo pieno', attesa: 'In attesa' };
@@ -172,6 +173,10 @@ function card(g) {
   if (g.gruppo?.multi) chips.append(el('li', { class: 'chip' + (g.gruppo.coop ? ' chip--coop' : ''), text: g.gruppo.etichetta }));
   if (g.amici?.length) chips.append(el('li', { class: 'chip chip--amici', text: `👥 anche ${g.amici.join(', ')}` }));
   if (g.amici_hanno?.length) chips.append(el('li', { class: 'chip chip--ha', text: `✓ ce l'ha ${g.amici_hanno.join(', ')}` }));
+  if (g.regalo) {
+    chips.prepend(el('li', { class: 'chip chip--gratis' },
+      el('a', { href: g.regalo.link, target: '_blank', rel: 'noopener', text: `🎁 Gratis su ${g.regalo.negozio}${g.regalo.fine ? ' fino al ' + dataLunga(g.regalo.fine) : ''}${g.regalo.preso ? ' · preso' : ''}` })));
+  }
 
   // Priorità per il piano acquisti
   const pri = $('.priorita', n);
@@ -397,6 +402,7 @@ function disegna() {
       || (filtro === 'pieno' && g.stato === 'pieno'))
     .sort(ordina);
   griglia.replaceChildren(...visibili.map(card));
+  disegnaRegali();
   disegnaAmici();
   disegnaPiano();
   if (!tutti.length) {
@@ -535,6 +541,81 @@ function disegnaPiano() {
   box.replaceChildren(...parti);
 }
 
+// ── GIOCHI REGALATI ──────────────────────────────────────────
+const valoreRegalo = (r) => (r.valore ? (r.valuta === 'EUR' ? eur.format(r.valore) : dollari(r.valore)) : null);
+
+function quandoFinisce(r) {
+  const alle = (iso) => new Date(iso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' });
+  if (r.stato === 'prossimo') return r.inizio ? `gratis dal ${dataLunga(r.inizio)} alle ${alle(r.inizio)}` : 'in arrivo';
+  if (!r.fine) return 'finché ci sono';
+  const ore = (new Date(r.fine) - Date.now()) / 36e5;
+  if (!r.fine.endsWith('Z')) return `fino al ${dataLunga(r.fine)}`;   // GamerPower: solo il giorno, senza fuso
+  const oggi = oggiRoma(), giorno = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date(r.fine));
+  if (ore < 24 && giorno === oggi) return `scade oggi alle ${alle(r.fine)}`;
+  if (ore < 48) return `scade ${giorno === oggi ? 'oggi' : 'domani'} alle ${alle(r.fine)}`;
+  return `fino al ${dataLunga(r.fine)}`;
+}
+
+function cardRegalo(r) {
+  const preso = el('button', { type: 'button', class: 'btn btn--ghost btn--piccolo regalo__preso', 'aria-pressed': String(!!r.preso),
+    text: r.preso ? '✓ Preso' : 'L\'ho preso', 'aria-label': `${r.preso ? 'Togli il segno: non ho preso' : 'Segna come preso'} ${r.titolo}` });
+  preso.addEventListener('click', async () => {
+    preso.disabled = true;
+    try {
+      dati = await api('/api/regali/' + encodeURIComponent(r.id), { method: 'PATCH', body: JSON.stringify({ preso: !r.preso }) });
+      disegna();
+      $('#gratis-esito').textContent = r.preso ? `${r.titolo}: tolto il segno.` : `${r.titolo}: segnato come preso.`;
+    } catch (err) { $('#gratis-esito').textContent = err.message; preso.disabled = false; }
+  });
+  const img = r.immagine ? el('img', { class: 'regalo__img', src: r.immagine, alt: '', loading: 'lazy', decoding: 'async', width: '460', height: '215' })
+    : el('div', { class: 'regalo__img regalo__img--vuota', 'aria-hidden': 'true', text: '?' });
+  if (r.immagine) img.addEventListener('error', () => img.replaceWith(el('div', { class: 'regalo__img regalo__img--vuota', 'aria-hidden': 'true', text: '🎁' })), { once: true });
+  const etichette = el('ul', { class: 'gioco__chips' },
+    r.in_lista ? el('li', { class: 'chip chip--gratis', text: '⭐ È nella tua lista' }) : null,
+    r.nuovo && r.stato === 'ora' ? el('li', { class: 'chip', text: 'Nuovo' }) : null,
+    r.piattaforma === 'switch' ? el('li', { class: 'chip', text: 'Switch' }) : null,
+    r.nota ? el('li', { class: 'chip', text: r.nota }) : null);
+  const titolo = r.link && r.stato === 'ora' ? el('a', { href: r.link, target: '_blank', rel: 'noopener', text: r.titolo }) : el('span', { text: r.titolo });
+  const valore = valoreRegalo(r);
+  return el('article', { class: 'regalo' + (r.preso ? ' is-preso' : '') + (r.in_lista ? ' is-tuo' : '') + (r.stato === 'prossimo' ? ' is-prossimo' : '') },
+    img,
+    el('div', { class: 'regalo__corpo' },
+      el('h3', { class: 'regalo__titolo' }, titolo),
+      el('p', { class: 'regalo__dove', text: `${r.negozio} · ${quandoFinisce(r)}` }),
+      valore ? el('p', { class: 'regalo__valore', text: `di solito ${valore}` }) : null,
+      etichette.childElementCount ? etichette : null,
+      el('div', { class: 'regalo__azioni' },
+        r.stato === 'ora' && r.link ? el('a', { class: 'btn btn--primary btn--piccolo', href: r.link, target: '_blank', rel: 'noopener', 'aria-label': `Prendi ${r.titolo} su ${r.negozio} (si apre il negozio)`, text: 'Prendilo' }) : null,
+        r.stato === 'ora' ? preso : null)));
+}
+
+function disegnaRegali() {
+  const box = $('#gratis-contenuto');
+  const tutti = dati.regali || [];
+  const nascondi = $('#nascondi-presi').checked;
+  const ordina = (a, b) => (b.in_lista ? 1 : 0) - (a.in_lista ? 1 : 0) || (a.fonte === 'epic' ? 0 : 1) - (b.fonte === 'epic' ? 0 : 1) || (b.valore || 0) - (a.valore || 0);
+  const ora = tutti.filter((r) => r.stato === 'ora' && !(nascondi && r.preso));
+  const principali = ora.filter((r) => !r.minore || r.in_lista).sort(ordina);
+  const minori = ora.filter((r) => r.minore && !r.in_lista).sort(ordina);
+  const prossimi = tutti.filter((r) => r.stato === 'prossimo');
+  const presi = tutti.filter((r) => r.preso).length;
+  const parti = [];
+  if (principali.length) parti.push(el('div', { class: 'regali' }, ...principali.map(cardRegalo)));
+  if (prossimi.length) {
+    parti.push(el('h3', { class: 'amico__sotto', text: 'In arrivo su Epic' }), el('div', { class: 'regali' }, ...prossimi.map(cardRegalo)));
+  }
+  if (minori.length) {
+    parti.push(el('details', { class: 'regali__minori' },
+      el('summary', { text: `Altri ${minori.length} regali dai negozi più piccoli (itch.io, IndieGala, Stove…)` }),
+      el('div', { class: 'regali' }, ...minori.map(cardRegalo))));
+  }
+  if (!parti.length) {
+    parti.push(el('div', { class: 'vuoto', text: tutti.length ? 'Hai già preso tutti i regali di adesso.' : 'In questo momento nessun negozio regala giochi interi, o le fonti non rispondono: ricontrollo più tardi.' }));
+  }
+  if (nascondi && presi) parti.push(el('p', { class: 'nota', text: `${presi} già ${presi === 1 ? 'preso nascosto' : 'presi nascosti'}.` }));
+  box.replaceChildren(...parti);
+}
+
 // ── AMICI: RADAR CO-OP ───────────────────────────────────────
 function rigaGioco(g, extra) {
   const sw = g.piattaforma === 'switch';
@@ -631,6 +712,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if ($('#cerca-q').value.trim().length >= 2) cerca();
   }));
   $('#aggiorna').addEventListener('click', aggiornaTutto);
+  const np = $('#nascondi-presi');
+  np.checked = localStorage.getItem(PREFS_PRESI) !== 'no';
+  np.addEventListener('change', () => { localStorage.setItem(PREFS_PRESI, np.checked ? 'si' : 'no'); disegnaRegali(); });
   $('#ordina').addEventListener('change', disegna);
   $('#piattaforma').addEventListener('change', disegna);
   $$('.filtro').forEach((f) => f.addEventListener('click', () => {

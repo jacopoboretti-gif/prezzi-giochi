@@ -58,6 +58,7 @@ src/calendario.js       date dei saldi Steam (da aggiornare quando Valve ne annu
 src/rimborso.js         guardiano del rimborso
 src/stima.js            minimi passati per stagione di saldi e stima
 src/piano.js            piano acquisti col budget
+src/regali.js           giochi regalati (Epic Games Store + GamerPower)
 migrations/             schema del database D1
 strumenti/
   nuova-lista.mjs       crea una lista e stampa il suo link personale
@@ -86,6 +87,13 @@ gh secret set CHIAVE_INTERNA                   # la stessa stringa, per GitHub A
 gh secret set PREZZI_URL                       # l'indirizzo del Worker
 npm run nuova-lista -- "Nome"                  # stampa il link personale
 ```
+
+Giochi regalati: la sezione «Gratis» elenca i giochi interi regalati adesso per PC e Switch.
+Epic Games Store dalla sua fonte ufficiale (anche quelli della settimana dopo), gli altri negozi
+da [GamerPower](https://www.gamerpower.com/) (API gratuita, chiede un link a GamerPower.com:
+è nel piè di pagina). Nessuna chiave. Se un gioco della lista è regalato, la card dice «Gratis»
+e il gioco esce dal piano acquisti; con gli avvisi attivi arriva un messaggio Telegram per ogni
+regalo nuovo (al massimo 6 per messaggio, prima quelli della lista).
 
 IsThereAnyDeal (consigliato): registra un'app su isthereanydeal.com/apps/my/, poi
 `npx wrangler secret put ITAD_KEY` e, per le prove in locale, la riga `ITAD_KEY=…` in `.dev.vars`.
