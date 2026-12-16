@@ -1,0 +1,30 @@
+name: Offerte PC da CheapShark
+
+# Venti minuti prima dei controlli del Worker (8:00 e 18:30 UTC): così il Worker
+# calcola stati e avvisi con offerte fresche. CheapShark non accetta richieste dai Worker.
+on:
+  schedule:
+    - cron: "40 7 * * *"
+    - cron: "10 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cheapshark
+  cancel-in-progress: false
+
+jobs:
+  offerte:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node strumenti/cheapshark.mjs
+        env:
+          PREZZI_URL: ${{ secrets.PREZZI_URL }}
+          CHIAVE_INTERNA: ${{ secrets.CHIAVE_INTERNA }}

@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Prezzi giochi — i giochi che aspetto, al prezzo giusto</title>
+  <meta name="description" content="Lista personale dei giochi da comprare: prezzi Steam e Nintendo eShop in euro, migliore offerta fra i negozi ufficiali e minimo storico." />
+  <meta name="robots" content="noindex" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#0d1310" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/stile.css" />
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#contenuto">Salta al contenuto</a>
+
+  <header>
+    <nav class="nav" aria-label="Navigazione principale">
+      <div class="nav__inner">
+        <a class="nav__logo" href="#cima">Prezzi giochi</a>
+        <ul class="nav__links">
+          <li><a href="#lista">Lista</a></li>
+          <li><a href="#aggiungi">Aggiungi</a></li>
+          <li><a href="#come">Come funziona</a></li>
+        </ul>
+        <button class="btn btn--primary nav__aggiorna" id="aggiorna" type="button" hidden>
+          <svg class="icona" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 2.4v3.8H9.8M2.4 13.6V9.8h3.8M12.9 6.1A5.2 5.2 0 0 0 3.6 4.3L2.4 5.6m11.2 4.8-1.2 1.3a5.2 5.2 0 0 1-9.3-1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg>
+          <span>Aggiorna<span class="nav__lungo"> prezzi</span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main id="contenuto" tabindex="-1">
+    <!-- ── PRIMA SCHERMATA ─────────────────────────────────── -->
+    <section class="hero" id="cima" aria-labelledby="titolo">
+      <div class="container">
+        <p class="hero__status" id="ultimo-giro" role="status">Carico la lista…</p>
+        <h1 class="hero__title" id="titolo"><span id="saluto">I giochi che aspetto,</span> <em>al prezzo giusto.</em></h1>
+        <p class="hero__subtitle">Prezzi <strong>Steam</strong> e <strong>Nintendo eShop</strong> in euro, la migliore offerta fra i negozi ufficiali e il <strong>minimo storico</strong>. Controllo due volte al giorno, da solo.</p>
+
+        <dl class="contatori" aria-label="Riepilogo" id="contatori">
+          <div class="contatore"><dt>Seguiti</dt><dd id="n-seguiti">–</dd></div>
+          <div class="contatore contatore--minimo"><dt>Al minimo</dt><dd id="n-minimo">–</dd></div>
+          <div class="contatore"><dt>In offerta</dt><dd id="n-sconto">–</dd></div>
+          <div class="contatore"><dt>Risparmio ora</dt><dd id="n-risparmio">–</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- Senza link valido: spiegazione al posto della lista -->
+    <section class="sezione" id="senza-link" hidden aria-labelledby="titolo-senza">
+      <div class="container">
+        <span class="label">Accesso</span>
+        <h2 class="sezione__titolo" id="titolo-senza">Questa è una lista privata</h2>
+        <p class="testo">Ogni lista si apre con il suo <strong>link personale</strong>, quello che ti ha mandato chi gestisce Prezzi giochi. Aprilo una volta su questo dispositivo: da lì in poi la pagina se lo ricorda.</p>
+      </div>
+    </section>
+
+    <div id="area-lista" hidden>
+      <hr class="divider" />
+
+      <!-- ── AGGIUNGI ──────────────────────────────────────── -->
+      <section class="sezione" id="aggiungi" aria-labelledby="titolo-aggiungi">
+        <div class="container">
+          <span class="label">Aggiungi</span>
+          <h2 class="sezione__titolo" id="titolo-aggiungi">Cerca un gioco</h2>
+          <form class="cerca" id="cerca" role="search">
+            <fieldset class="piattaforme">
+              <legend class="vh">Dove cercare</legend>
+              <label><input type="radio" name="piattaforma" value="steam" checked /><span>PC · Steam</span></label>
+              <label><input type="radio" name="piattaforma" value="switch" /><span>Nintendo Switch</span></label>
+            </fieldset>
+            <div class="cerca__riga">
+              <label class="vh" for="cerca-q">Titolo del gioco</label>
+              <span class="cerca__prompt" aria-hidden="true">&gt;</span>
+              <input id="cerca-q" name="q" type="search" placeholder="es. Hollow Knight Silksong" autocomplete="off" minlength="2" required />
+              <button class="btn btn--ghost" type="submit">Cerca</button>
+            </div>
+          </form>
+          <p class="nota" id="cerca-esito" role="status"></p>
+          <ul class="risultati" id="risultati"></ul>
+        </div>
+      </section>
+
+      <hr class="divider" />
+
+      <!-- ── LISTA ─────────────────────────────────────────── -->
+      <section class="sezione" id="lista" aria-labelledby="titolo-lista">
+        <div class="container">
+          <span class="label">Lista</span>
+          <div class="lista__testa">
+            <h2 class="sezione__titolo" id="titolo-lista" tabindex="-1">La mia lista</h2>
+            <div class="strumenti">
+              <div class="filtri" role="group" aria-label="Mostra">
+                <button type="button" class="filtro" data-filtro="tutti" aria-pressed="true">Tutti</button>
+                <button type="button" class="filtro" data-filtro="minimo" aria-pressed="false">Al minimo</button>
+                <button type="button" class="filtro" data-filtro="sconto" aria-pressed="false">In offerta</button>
+                <button type="button" class="filtro" data-filtro="pieno" aria-pressed="false">Prezzo pieno</button>
+              </div>
+              <label class="ordina">
+                <span>Piattaforma</span>
+                <select id="piattaforma">
+                  <option value="tutte">tutte</option>
+                  <option value="steam">PC · Steam</option>
+                  <option value="switch">Nintendo Switch</option>
+                </select>
+              </label>
+              <label class="ordina">
+                <span>Ordina</span>
+                <select id="ordina">
+                  <option value="stato">per occasione</option>
+                  <option value="sconto">per sconto</option>
+                  <option value="prezzo">per prezzo</option>
+                  <option value="nome">per nome</option>
+                  <option value="aggiunto">ultimi aggiunti</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <p class="nota" id="lista-esito" role="status"></p>
+          <div class="griglia" id="griglia"></div>
+        </div>
+      </section>
+    </div>
+
+    <hr class="divider" />
+
+    <!-- ── COME FUNZIONA ───────────────────────────────────── -->
+    <section class="sezione" id="come" aria-labelledby="titolo-come">
+      <div class="container">
+        <span class="label">Come funziona</span>
+        <h2 class="sezione__titolo" id="titolo-come">Da dove vengono i numeri</h2>
+        <div class="spiegazioni">
+          <article class="card">
+            <span class="card__badge">PC · Steam + CheapShark</span>
+            <h3 class="card__title">Giochi per PC</h3>
+            <p class="card__desc">Il prezzo in euro del <em>negozio Steam italiano</em>. Da CheapShark la migliore offerta fra i negozi ufficiali (Steam, GOG, Epic, Humble, Fanatical, Green Man Gaming…, niente key shop) e il <em>minimo storico di sempre</em>. CheapShark usa i prezzi del mercato USA, in dollari: si confrontano dollari con dollari.</p>
+          </article>
+          <article class="card">
+            <span class="card__badge">Nintendo eShop Italia · €</span>
+            <h3 class="card__title">Giochi per Switch e Switch 2</h3>
+            <p class="card__desc">Prezzo, sconto e <em>data di fine dello sconto</em> dal Nintendo eShop italiano. Per Nintendo non esiste una fonte gratuita del minimo storico: vale il <em>minimo visto</em>, il più basso registrato da quando il gioco è in una lista.</p>
+          </article>
+          <article class="card">
+            <span class="card__badge">Stati</span>
+            <h3 class="card__title">Come leggere le etichette</h3>
+            <ul class="card__lista legenda">
+              <li><span class="stato stato--minimo">Minimo storico</span> l'offerta migliore tocca il minimo di sempre</li>
+              <li><span class="stato stato--visto">Minimo visto</span> Switch: in sconto al prezzo più basso visto finora</li>
+              <li><span class="stato stato--vicino">Vicino al minimo</span> entro il 10% dal minimo</li>
+              <li><span class="stato stato--sconto">In offerta</span> scontato, ma si è visto di meglio</li>
+              <li><span class="stato stato--pieno">Prezzo pieno</span> meglio aspettare</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="impostazioni" id="impostazioni" hidden>
+          <label class="interruttore" id="riga-avvisi" hidden>
+            <input type="checkbox" id="avvisi" role="switch" />
+            <span class="interruttore__pista" aria-hidden="true"></span>
+            <span>Avvisami su Telegram quando un gioco tocca il minimo, cala di prezzo o scende sotto il mio obiettivo</span>
+          </label>
+          <div class="link-personale">
+            <p>Per aprire la lista su un altro dispositivo usa il tuo link personale. Non condividerlo: chi lo ha può modificare la lista.</p>
+            <button class="btn btn--ghost btn--piccolo" id="copia-link" type="button">Copia il mio link</button>
+            <span class="nota" id="copia-esito" role="status"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer__inner">
+      <span>Prezzi giochi<span class="cursore">_</span> · progetto personale</span>
+      <span>Dati: <a href="https://store.steampowered.com/" rel="noopener">Steam</a>, <a href="https://www.cheapshark.com/" rel="noopener">CheapShark</a> e <a href="https://www.nintendo.com/it-it/" rel="noopener">Nintendo eShop</a>. Non affiliato.</span>
+    </div>
+  </footer>
+
+  <template id="t-gioco">
+    <article class="gioco">
+      <div class="gioco__media">
+        <img class="gioco__img" alt="" loading="lazy" decoding="async" width="460" height="215" />
+        <span class="stato gioco__stato"></span>
+        <span class="gioco__sistema"></span>
+      </div>
+      <div class="gioco__corpo">
+        <h3 class="gioco__titolo"><a class="gioco__link" target="_blank" rel="noopener"></a></h3>
+        <div class="gioco__prezzo">
+          <span class="prezzo"></span>
+          <del class="prezzo__pieno"></del>
+          <span class="prezzo__sconto"></span>
+        </div>
+        <p class="gioco__fonte"></p>
+        <a class="offerta" target="_blank" rel="noopener">
+          <span class="offerta__etichetta">Migliore offerta ora</span>
+          <span class="offerta__riga"><strong class="offerta__prezzo"></strong> <span class="offerta__negozio"></span> <span class="offerta__sconto"></span></span>
+        </a>
+        <div class="distanza">
+          <div class="distanza__barra" aria-hidden="true"><span class="distanza__riempi"></span></div>
+          <p class="distanza__testo"></p>
+        </div>
+        <dl class="righe">
+          <div class="riga riga--atl"><dt>Minimo storico</dt><dd></dd></div>
+          <div class="riga riga--visto"><dt>Minimo visto</dt><dd></dd></div>
+        </dl>
+        <figure class="andamento"></figure>
+        <div class="gioco__azioni">
+          <form class="obiettivo">
+            <label>
+              <span>Obiettivo</span>
+              <input type="number" min="0.01" max="999" step="0.01" inputmode="decimal" placeholder="—" />
+              <span aria-hidden="true">€</span>
+            </label>
+            <button class="btn btn--piccolo btn--ghost" type="submit">Salva</button>
+          </form>
+          <button class="btn btn--piccolo btn--togli" type="button">Togli</button>
+        </div>
+      </div>
+    </article>
+  </template>
+</body>
+</html>

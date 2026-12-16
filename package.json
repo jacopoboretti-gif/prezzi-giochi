@@ -1,0 +1,21 @@
+{
+  "name": "prezzi-giochi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lista dei giochi da comprare: prezzi Steam e Nintendo eShop in euro, offerte e minimo storico",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled --port 8792",
+    "deploy": "wrangler deploy",
+    "db:locale": "wrangler d1 migrations apply prezzi-giochi --local",
+    "db:remoto": "wrangler d1 migrations apply prezzi-giochi --remote",
+    "nuova-lista": "node strumenti/nuova-lista.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.174.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261210.1": true
+  }
+}

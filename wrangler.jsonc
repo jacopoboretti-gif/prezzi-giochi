@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "prezzi-giochi",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/__scheduled"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "prezzi-giochi", "database_id": "d9d20a22-0512-4355-b1c7-184bb47e2599", "migrations_dir": "./migrations" }
+  ],
+  // 8:00 e 18:30 UTC = 9:00 e 19:30 in Italia d'inverno (10:00 e 20:30 d'estate)
+  "triggers": { "crons": ["0 8 * * *", "30 18 * * *"] },
+  "observability": { "enabled": true }
+}
