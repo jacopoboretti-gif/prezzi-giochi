@@ -57,6 +57,39 @@ function el(tag, attr = {}, ...figli) {
   return n;
 }
 
+// ── SCHEDE: «La mia lista» e «Scopri» ────────────────────────
+// Due pagine nella stessa pagina: si vede una scheda per volta, la pagina ricorda l'ultima.
+const SCHEDA = 'prezzi-giochi:scheda';
+const schedaDi = (id) => (id && document.getElementById(id)?.closest('.pannello')?.dataset.scheda) || null;
+
+function apriScheda(scheda, { cima = true } = {}) {
+  if (scheda !== 'miei' && scheda !== 'scopri') scheda = 'miei';
+  document.documentElement.dataset.scheda = scheda;
+  for (const b of $$('.scheda-btn')) b.setAttribute('aria-pressed', String(b.dataset.scheda === scheda));
+  for (const u of $$('.sottomenu__links')) u.hidden = u.dataset.scheda !== scheda;
+  localStorage.setItem(SCHEDA, scheda);
+  if (cima) window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function mostraSchede() {
+  document.documentElement.classList.add('con-schede');
+  $('#schede').hidden = false;
+  $('#sottomenu').hidden = false;
+  apriScheda(schedaDi(location.hash.slice(1)) || localStorage.getItem(SCHEDA) || 'miei', { cima: false });
+}
+
+// Un link a una parte dell'altra scheda apre prima quella scheda.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[href^="#"]');
+  const id = a?.getAttribute('href').slice(1);
+  const scheda = schedaDi(id);
+  if (!scheda || !document.documentElement.dataset.scheda || scheda === document.documentElement.dataset.scheda) return;
+  e.preventDefault();
+  apriScheda(scheda, { cima: false });
+  document.getElementById(id).scrollIntoView();
+  history.replaceState(null, '', '#' + id);
+});
+
 function mostraSenzaLink() {
   $('#senza-link').hidden = false;
   $('#area-lista').hidden = true;
@@ -923,6 +956,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (location.hash.startsWith('#invito=')) return apriInvito(location.hash.slice(8));
   if (!token()) return mostraSenzaLink();
 
+  for (const b of $$('.scheda-btn')) b.addEventListener('click', () => apriScheda(b.dataset.scheda));
   $('#cerca').addEventListener('submit', cerca);
   $$('input[name="piattaforma"]').forEach((r) => r.addEventListener('change', () => {
     $('#cerca-q').placeholder = r.value === 'switch' ? 'es. Mario Kart World' : 'es. Hollow Knight Silksong';
@@ -1032,8 +1066,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     dati = await api('/api/stato');
     $('#area-lista').hidden = false;
+    $('#area-scopri').hidden = false;
     $('#impostazioni').hidden = false;
     $('#aggiorna').hidden = false;
+    mostraSchede();
     disegna();
   } catch (err) {
     if (!$('#senza-link').hidden) return;
@@ -1043,6 +1079,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       senzaRete = true;
       dati = ultimi.dati;
       $('#area-lista').hidden = false;
+      $('#area-scopri').hidden = false;
+      mostraSchede();
       disegna();
       $('#ultimo-giro').textContent = `Senza connessione: dati salvati il ${oraBreve(new Date(ultimi.quando).toISOString().slice(0, 16))}. I pulsanti funzionano quando torna la rete.`;
       $('#ultimo-giro').classList.add('is-vecchio');

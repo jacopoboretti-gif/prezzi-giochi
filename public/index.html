@@ -27,24 +27,35 @@
     <nav class="nav" aria-label="Navigazione principale">
       <div class="nav__inner">
         <a class="nav__logo" href="#cima">Prezzi giochi</a>
-        <ul class="nav__links">
-          <li><a href="#lista">Lista</a></li>
-          <li><a href="#classifica">Classifica</a></li>
-          <li><a href="#gratis">Gratis</a></li>
-          <li><a href="#aggiungi">Aggiungi</a></li>
-          <li><a href="#piano">Piano</a></li>
-          <li><a href="#amici">Amici</a></li>
-          <li><a href="#come">Come funziona</a></li>
-        </ul>
+        <div class="schede" id="schede" role="group" aria-label="Sezioni" hidden>
+          <button type="button" class="scheda-btn" data-scheda="miei" aria-pressed="true">La mia lista</button>
+          <button type="button" class="scheda-btn" data-scheda="scopri" aria-pressed="false">Scopri</button>
+        </div>
         <button class="btn btn--primary nav__aggiorna" id="aggiorna" type="button" hidden>
           <svg class="icona" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 2.4v3.8H9.8M2.4 13.6V9.8h3.8M12.9 6.1A5.2 5.2 0 0 0 3.6 4.3L2.4 5.6m11.2 4.8-1.2 1.3a5.2 5.2 0 0 1-9.3-1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg>
           <span>Aggiorna<span class="nav__lungo"> prezzi</span></span>
         </button>
       </div>
+      <div class="sottomenu" id="sottomenu" hidden>
+        <ul class="sottomenu__links" data-scheda="miei" aria-label="La mia lista">
+          <li><a href="#aggiungi">Cerca</a></li>
+          <li><a href="#lista">Lista</a></li>
+          <li><a href="#piano">Piano</a></li>
+          <li><a href="#amici">Amici</a></li>
+          <li><a href="#impostazioni">Impostazioni</a></li>
+        </ul>
+        <ul class="sottomenu__links" data-scheda="scopri" aria-label="Scopri" hidden>
+          <li><a href="#classifica">Classifica</a></li>
+          <li><a href="#gratis">Gratis</a></li>
+          <li><a href="#come">Come funziona</a></li>
+        </ul>
+      </div>
     </nav>
   </header>
 
   <main id="contenuto" tabindex="-1">
+    <!-- ═══ SCHEDA «LA MIA LISTA» ═════════════════════════════ -->
+    <div class="pannello" id="pannello-miei" data-scheda="miei">
     <!-- ── PRIMA SCHERMATA ─────────────────────────────────── -->
     <section class="hero" id="cima" aria-labelledby="titolo">
       <div class="container">
@@ -182,50 +193,6 @@
 
       <hr class="divider" />
 
-      <!-- ── CLASSIFICA VOTO / PREZZO ──────────────────────── -->
-      <section class="sezione" id="classifica" aria-labelledby="titolo-classifica">
-        <div class="container">
-          <span class="label">Classifica</span>
-          <h2 class="sezione__titolo" id="titolo-classifica" tabindex="-1">Più voto per ogni euro</h2>
-          <p class="testo">Per ogni categoria, i 20 giochi per PC col miglior rapporto fra <strong>voto della critica</strong> (Metascore di Metacritic) e <strong>prezzo di oggi</strong>, il migliore fra i negozi ufficiali in Italia, anche fuori offerta. Il valore è <strong>(voto − 60) ÷ prezzo</strong>: conta solo la parte del voto sopra la sufficienza. Se ti interessa solo il voto, ordina per voto.</p>
-          <div class="strumenti classifica__strumenti">
-            <div class="filtri" role="group" aria-label="Categoria" id="cl-categorie"></div>
-            <label class="ordina">
-              <span>Ordina</span>
-              <select id="cl-ordina">
-                <option value="valore">per valore</option>
-                <option value="voto">per voto</option>
-                <option value="prezzo">per prezzo</option>
-              </select>
-            </label>
-          </div>
-          <p class="testo classifica__descrizione" id="cl-descrizione"></p>
-          <p class="nota" id="classifica-esito" role="status">Carico la classifica…</p>
-          <ol class="classifica" id="classifica-lista"></ol>
-          <p class="nota classifica__fonte">Voti: Metascore di <a href="https://www.metacritic.com/" rel="noopener">Metacritic</a>, solo la critica, tramite <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a>. Ogni categoria si rifà ogni 12 ore, quando qualcuno apre questa sezione. Solo PC: per Switch non c'è una fonte gratuita che dia voto e prezzo insieme.</p>
-        </div>
-      </section>
-
-      <hr class="divider" />
-
-      <!-- ── GIOCHI REGALATI ──────────────────────────────── -->
-      <section class="sezione" id="gratis" aria-labelledby="titolo-gratis">
-        <div class="container">
-          <span class="label">Gratis</span>
-          <h2 class="sezione__titolo" id="titolo-gratis" tabindex="-1">Giochi regalati adesso</h2>
-          <p class="testo">I giochi che i negozi regalano in questo momento: Epic ogni settimana, ma anche Steam, GOG e gli altri. Si prendono gratis e restano tuoi per sempre. Se uno è nella tua lista te lo segnalo in cima, e con gli avvisi attivi arriva su Telegram. Segna quelli che hai già preso per non vederli più in mezzo.</p>
-          <label class="interruttore gratis__interruttore">
-            <input type="checkbox" id="nascondi-presi" role="switch" checked />
-            <span class="interruttore__pista" aria-hidden="true"></span>
-            <span>Nascondi quelli che ho già preso</span>
-          </label>
-          <p class="nota" id="gratis-esito" role="status"></p>
-          <div id="gratis-contenuto"></div>
-        </div>
-      </section>
-
-      <hr class="divider" />
-
       <!-- ── PIANO ACQUISTI ───────────────────────────────── -->
       <section class="sezione" id="piano" aria-labelledby="titolo-piano">
         <div class="container">
@@ -298,9 +265,78 @@
           </div>
         </div>
       </section>
+
+      <hr class="divider" />
+
+      <!-- ── IMPOSTAZIONI ──────────────────────────────────── -->
+      <section class="sezione" id="impostazioni" hidden aria-labelledby="titolo-impostazioni">
+        <div class="container">
+          <span class="label">Impostazioni</span>
+          <h2 class="sezione__titolo" id="titolo-impostazioni">Il mio link e gli avvisi</h2>
+          <div class="impostazioni">
+            <label class="interruttore" id="riga-avvisi" hidden>
+              <input type="checkbox" id="avvisi" role="switch" />
+              <span class="interruttore__pista" aria-hidden="true"></span>
+              <span>Avvisami su Telegram quando un gioco tocca il minimo, cala di prezzo, scende sotto il mio obiettivo o viene regalato</span>
+            </label>
+            <div class="link-personale">
+              <p>Per aprire la lista su un altro dispositivo usa il tuo link personale. Non condividerlo: chi lo ha può modificare la lista.</p>
+              <button class="btn btn--ghost btn--piccolo" id="copia-link" type="button">Copia il mio link</button>
+              <span class="nota" id="copia-esito" role="status"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
     </div>
 
-    <hr class="divider" />
+    <!-- ═══ SCHEDA «SCOPRI» ═══════════════════════════════════ -->
+    <div class="pannello" id="pannello-scopri" data-scheda="scopri">
+    <div id="area-scopri" hidden>
+      <!-- ── CLASSIFICA VOTO / PREZZO ──────────────────────── -->
+      <section class="sezione" id="classifica" aria-labelledby="titolo-classifica">
+        <div class="container">
+          <span class="label">Classifica</span>
+          <h2 class="sezione__titolo" id="titolo-classifica" tabindex="-1">Più voto per ogni euro</h2>
+          <p class="testo">Per ogni categoria, i 20 giochi per PC col miglior rapporto fra <strong>voto della critica</strong> (Metascore di Metacritic) e <strong>prezzo di oggi</strong>, il migliore fra i negozi ufficiali in Italia, anche fuori offerta. Il valore è <strong>(voto − 60) ÷ prezzo</strong>: conta solo la parte del voto sopra la sufficienza. Se ti interessa solo il voto, ordina per voto.</p>
+          <div class="strumenti classifica__strumenti">
+            <div class="filtri" role="group" aria-label="Categoria" id="cl-categorie"></div>
+            <label class="ordina">
+              <span>Ordina</span>
+              <select id="cl-ordina">
+                <option value="valore">per valore</option>
+                <option value="voto">per voto</option>
+                <option value="prezzo">per prezzo</option>
+              </select>
+            </label>
+          </div>
+          <p class="testo classifica__descrizione" id="cl-descrizione"></p>
+          <p class="nota" id="classifica-esito" role="status">Carico la classifica…</p>
+          <ol class="classifica" id="classifica-lista"></ol>
+          <p class="nota classifica__fonte">Voti: Metascore di <a href="https://www.metacritic.com/" rel="noopener">Metacritic</a>, solo la critica, tramite <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a>. Ogni categoria si rifà ogni 12 ore, quando qualcuno apre questa sezione. Solo PC: per Switch non c'è una fonte gratuita che dia voto e prezzo insieme.</p>
+        </div>
+      </section>
+
+      <hr class="divider" />
+
+      <!-- ── GIOCHI REGALATI ──────────────────────────────── -->
+      <section class="sezione" id="gratis" aria-labelledby="titolo-gratis">
+        <div class="container">
+          <span class="label">Gratis</span>
+          <h2 class="sezione__titolo" id="titolo-gratis" tabindex="-1">Giochi regalati adesso</h2>
+          <p class="testo">I giochi che i negozi regalano in questo momento: Epic ogni settimana, ma anche Steam, GOG e gli altri. Si prendono gratis e restano tuoi per sempre. Se uno è nella tua lista te lo segnalo in cima, e con gli avvisi attivi arriva su Telegram. Segna quelli che hai già preso per non vederli più in mezzo.</p>
+          <label class="interruttore gratis__interruttore">
+            <input type="checkbox" id="nascondi-presi" role="switch" checked />
+            <span class="interruttore__pista" aria-hidden="true"></span>
+            <span>Nascondi quelli che ho già preso</span>
+          </label>
+          <p class="nota" id="gratis-esito" role="status"></p>
+          <div id="gratis-contenuto"></div>
+        </div>
+      </section>
+
+      <hr class="divider" />
+    </div>
 
     <!-- ── COME FUNZIONA ───────────────────────────────────── -->
     <section class="sezione" id="come" aria-labelledby="titolo-come">
@@ -361,20 +397,9 @@
           </article>
         </div>
 
-        <div class="impostazioni" id="impostazioni" hidden>
-          <label class="interruttore" id="riga-avvisi" hidden>
-            <input type="checkbox" id="avvisi" role="switch" />
-            <span class="interruttore__pista" aria-hidden="true"></span>
-            <span>Avvisami su Telegram quando un gioco tocca il minimo, cala di prezzo, scende sotto il mio obiettivo o viene regalato</span>
-          </label>
-          <div class="link-personale">
-            <p>Per aprire la lista su un altro dispositivo usa il tuo link personale. Non condividerlo: chi lo ha può modificare la lista.</p>
-            <button class="btn btn--ghost btn--piccolo" id="copia-link" type="button">Copia il mio link</button>
-            <span class="nota" id="copia-esito" role="status"></span>
-          </div>
-        </div>
       </div>
     </section>
+    </div>
   </main>
 
   <footer class="footer">

@@ -40,6 +40,8 @@
   --radius: 2px;
   --transition: 0.2s ease;
   --nav-height: 52px;
+  --sottomenu-height: 38px;
+  --cima: var(--nav-height);   /* altezza della barra fissa in alto */
 }
 
 /* ── 2. BASE ──────────────────────────────────────────────── */
@@ -47,7 +49,7 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: calc(var(--nav-height) + 16px);
+  scroll-padding-top: calc(var(--cima) + 16px);
   font-size: 16px;
 }
 
@@ -130,14 +132,13 @@ main:focus { outline: none; }
 /* ── 4. NAV ───────────────────────────────────────────────── */
 .nav {
   position: fixed; inset: 0 0 auto 0; z-index: 100;
-  height: var(--nav-height);
   background: rgba(13, 19, 16, 0.92);
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(8px);
 }
 .nav__inner {
   display: flex; align-items: center; gap: var(--space-md);
-  height: 100%; max-width: 1240px; margin: 0 auto; padding: 0 var(--space-md);
+  height: var(--nav-height); max-width: 1240px; margin: 0 auto; padding: 0 var(--space-md);
 }
 .nav__logo {
   font-size: 0.9rem; font-weight: 700; letter-spacing: 0.02em;
@@ -149,12 +150,33 @@ main:focus { outline: none; }
 }
 @keyframes lampeggia { 50% { opacity: 0; } }
 
-.nav__links { display: flex; gap: var(--space-md); list-style: none; margin-left: auto; }
-.nav__links a {
-  font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase;
+/* Primo menu: le due schede. Secondo menu: le parti della scheda aperta. */
+.schede { display: flex; margin-left: auto; border: 1px solid var(--border-forte); }
+.scheda-btn {
+  font: inherit; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  padding: 0.45rem 0.9rem; min-height: 36px; background: transparent; color: var(--text-secondary);
+  border: 0; cursor: pointer; white-space: nowrap; transition: color var(--transition), background var(--transition);
+}
+.scheda-btn + .scheda-btn { border-left: 1px solid var(--border-forte); }
+.scheda-btn:hover { color: var(--accent); }
+.scheda-btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.scheda-btn:focus-visible { outline-offset: -3px; }
+.sottomenu { border-top: 1px solid var(--border); height: var(--sottomenu-height); }
+.sottomenu__links {
+  display: flex; align-items: center; gap: var(--space-md); height: 100%; list-style: none;
+  max-width: 1240px; margin: 0 auto; padding: 0 var(--space-md); overflow-x: auto; scrollbar-width: none;
+}
+.sottomenu__links[hidden] { display: none; }
+.sottomenu__links a {
+  font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
   color: var(--text-secondary); text-decoration: none; transition: color var(--transition);
 }
-.nav__links a:hover, .nav__links a:focus-visible { color: var(--accent); }
+.sottomenu__links a:hover, .sottomenu__links a:focus-visible { color: var(--accent); }
+.con-schede { --cima: calc(var(--nav-height) + var(--sottomenu-height)); }
+.con-schede[data-scheda="miei"] #pannello-scopri,
+.con-schede[data-scheda="scopri"] #pannello-miei { display: none; }
+.con-schede[data-scheda="scopri"] #pannello-scopri { padding-top: var(--cima); }
+.con-schede[data-scheda="scopri"] #pannello-scopri > #area-scopri > .divider:first-child { display: none; }
 .btn.nav__aggiorna { padding: 0.5rem 0.9rem; font-size: 0.75rem; white-space: nowrap; flex-shrink: 0; }
 .nav__aggiorna[aria-busy="true"] .icona { animation: gira 0.9s linear infinite; }
 @keyframes gira { to { transform: rotate(360deg); } }
@@ -204,13 +226,13 @@ input::placeholder { color: var(--text-muted); opacity: 1; }
 /* ── 6. PRIMA SCHERMATA ───────────────────────────────────── */
 .hero {
   position: relative;
-  padding: calc(var(--nav-height) + var(--space-xl)) 0 var(--space-lg);
+  padding: calc(var(--cima) + var(--space-xl)) 0 var(--space-lg);
   overflow: hidden;
 }
 .hero::before, .hero::after {
   content: ''; position: absolute; width: 60px; height: 60px; opacity: 0.5;
 }
-.hero::before { top: calc(var(--nav-height) + 28px); left: 20px; border-top: 2px solid var(--accent-dim); border-left: 2px solid var(--accent-dim); }
+.hero::before { top: calc(var(--cima) + 28px); left: 20px; border-top: 2px solid var(--accent-dim); border-left: 2px solid var(--accent-dim); }
 .hero::after { bottom: 24px; right: 20px; border-bottom: 2px solid var(--accent-dim); border-right: 2px solid var(--accent-dim); }
 
 .hero__status {
@@ -672,16 +694,19 @@ input::placeholder { color: var(--text-muted); opacity: 1; }
 
 /* ── 11. SCHERMI PICCOLI ──────────────────────────────────── */
 @media (max-width: 820px) {
-  .nav__links { display: none; }
-  .nav__aggiorna { margin-left: auto; }
+  .sottomenu__links { gap: var(--space-sm) 1.1rem; }
   .contatori { grid-template-columns: repeat(2, 1fr); }
   .spiegazioni { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {
   .container { padding: 0 1rem; }
   .nav__lungo { display: none; }
+  .con-schede .nav__logo { display: none; }
+  .nav__inner { gap: var(--space-sm); padding: 0 1rem; }
+  .sottomenu__links { padding: 0 1rem; }
+  .scheda-btn { padding: 0.45rem 0.7rem; }
   .sezione { padding: var(--space-lg) 0; }
-  .hero { padding-top: calc(var(--nav-height) + var(--space-lg)); }
+  .hero { padding-top: calc(var(--cima) + var(--space-lg)); }
   .risultato { grid-template-columns: 80px 1fr; }
   .risultato__vuota { width: 116px; height: 44px; background: var(--bg-elevated); }
 .risultato img { width: 80px; height: 30px; }
