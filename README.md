@@ -43,6 +43,13 @@ E altre tre che non abbiamo trovato altrove:
   adesso e cosa a quali saldi, prima le priorità e i giochi che vuole anche un amico; quando il
   budget di un mese finisce il gioco slitta ai saldi successivi (`src/piano.js`). Gli acquisti
   segnati contano nella spesa del mese.
+- **Classifica voto/prezzo.** Cinque categorie di giochi PC (tripla A, indie, usciti da poco,
+  capolavori, sotto 5 €), 20 per categoria, col miglior rapporto fra **Metascore di Metacritic** (solo
+  critica) e prezzo migliore di oggi in Italia fra i negozi ufficiali, anche fuori offerta. Valore =
+  (voto − 60) ÷ prezzo. Le categorie servono perché in un elenco unico vincerebbero sempre i classici a
+  1 €; dentro ogni categoria entrano i giochi più seguiti su IsThereAnyDeal, quindi titoli conosciuti.
+  «+ Segui» aggiunge un gioco alla lista. Le card mostrano lo stesso voto (per i giochi Switch quello
+  della versione PC, dal gemello Steam).
 
 Gira su Cloudflare Workers (piano gratuito) con un database D1. Nessuna libreria nella pagina:
 HTML, CSS e JavaScript scritti a mano.
@@ -59,6 +66,7 @@ src/rimborso.js         guardiano del rimborso
 src/stima.js            minimi passati per stagione di saldi e stima
 src/piano.js            piano acquisti col budget
 src/regali.js           giochi regalati (Epic Games Store + GamerPower)
+src/classifica.js       classifica voto/prezzo e voti Metacritic dei giochi seguiti
 migrations/             schema del database D1
 strumenti/
   nuova-lista.mjs       crea una lista e stampa il suo link personale
@@ -70,6 +78,14 @@ strumenti/
 prima di ogni controllo, un'azione di GitHub scarica le offerte PC e le consegna al Worker su
 `/api/interno/pc`, protetto dalla chiave `CHIAVE_INTERNA`. Steam e Nintendo li interroga il Worker
 direttamente.
+
+**La classifica.** L'elenco offerte di IsThereAnyDeal si può filtrare per Metascore: per ogni voto
+della categoria (da 80, o da 90 per i capolavori, fino a 100) il Worker chiede i giochi più seguiti
+con i filtri della categoria (prezzo pieno, data di uscita, prezzo di oggi), così il voto è esatto
+senza aprire la scheda di ogni gioco. Una categoria costa circa 21 richieste: se ne rifà una per volta,
+la più vecchia, quando qualcuno apre la sezione e quella ha più di 12 ore (`src/classifica.js`).
+Nella stessa esecuzione si leggono i voti di al massimo 10 giochi seguiti. Così si resta nei limiti
+del piano gratuito (50 richieste per esecuzione) e di ITAD (100 ogni 5 minuti).
 
 **Il link segreto.** Il link di una lista è `https://…/#<token>`. Il token sta nel frammento, quindi
 non arriva nei log né nei referrer. La pagina lo conserva nel dispositivo e lo manda
@@ -123,6 +139,9 @@ In locale: `npm run db:locale`, `npm run nuova-lista -- "Prova" --locale`, `npm 
 - Senza IsThereAnyDeal i prezzi delle offerte PC sono quelli CheapShark del mercato USA, in
   dollari: la pagina confronta dollari con dollari.
 - Il calendario dei saldi Steam va aggiornato a mano in `src/calendario.js`.
+- Classifica solo PC: per Switch non c'è una fonte gratuita con voto e prezzo insieme. Il voto nelle
+  card arriva al successivo aggiornamento della classifica; per Switch è quello della versione PC e
+  manca per i giochi senza gemello Steam.
 - GitHub sospende le azioni programmate dopo 60 giorni senza attività nel repository: in quel caso
   si riattivano dalla scheda Actions.
 - Carattere: JetBrains Mono, licenza SIL Open Font License 1.1.

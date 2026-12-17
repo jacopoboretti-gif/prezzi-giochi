@@ -172,6 +172,10 @@ function card(g) {
 
   // Etichette: multigiocatore e amici che vogliono lo stesso gioco
   const chips = $('.gioco__chips', n);
+  if (g.voto != null) {
+    const pc = g.piattaforma === 'switch' ? ' (PC)' : '';
+    chips.append(el('li', { class: 'chip chip--voto', title: `Metascore di Metacritic${pc ? ' della versione PC con lo stesso titolo' : ''}`, text: `Metacritic ${g.voto}${pc}` }));
+  }
   if (g.gruppo?.multi) chips.append(el('li', { class: 'chip' + (g.gruppo.coop ? ' chip--coop' : ''), text: g.gruppo.etichetta }));
   if (g.amici?.length) chips.append(el('li', { class: 'chip chip--amici', text: `👥 anche ${g.amici.join(', ')}` }));
   if (g.amici_hanno?.length) chips.append(el('li', { class: 'chip chip--ha', text: `✓ ce l'ha ${g.amici_hanno.join(', ')}` }));
@@ -384,6 +388,7 @@ function ordina(a, b) {
   if (m === 'nome') return a.titolo.localeCompare(b.titolo, 'it');
   if (m === 'prezzo') return (a.negozio?.prezzo ?? 1e9) - (b.negozio?.prezzo ?? 1e9);
   if (m === 'sconto') return sconto(b) - sconto(a);
+  if (m === 'voto') return (b.voto ?? -1) - (a.voto ?? -1) || a.titolo.localeCompare(b.titolo, 'it');
   if (m === 'aggiunto') return (b.aggiunto || '').localeCompare(a.aggiunto || '');
   return (ORDINE_AZIONE[a.verdetto?.azione] ?? 9) - (ORDINE_AZIONE[b.verdetto?.azione] ?? 9)
     || (ORDINE_STATO[a.stato] ?? 9) - (ORDINE_STATO[b.stato] ?? 9) || sconto(b) - sconto(a);
@@ -620,6 +625,98 @@ function disegnaRegali() {
   box.replaceChildren(...parti);
 }
 
+// ── CLASSIFICA VOTO / PREZZO ─────────────────────────────────
+// Arriva intera (uguale per tutti): cinque categorie, ognuna rifatta ogni 12 ore. L'ordine lo fa la pagina.
+const SUFFICIENZA = 60;
+const POSTI = 20;
+let classifica = null;      // [{ id, nome, descrizione, preso, voci }]
+let categoria = 'tripla-a';
+
+function scegliCategoria(id) {
+  categoria = id;
+  for (const x of document.querySelectorAll('#cl-categorie .filtro')) x.setAttribute('aria-pressed', String(x.dataset.categoria === id));
+  disegnaClassifica();
+}
+
+async function caricaClassifica() {
+  if (classifica) return;
+  const esito = $('#classifica-esito');
+  try {
+    const { categorie } = await api('/api/classifica');
+    for (const c of categorie) for (const v of c.voci) v.valore = (v.voto - SUFFICIENZA) / v.prezzo;
+    classifica = categorie;
+    if (!classifica.some((c) => c.id === categoria)) categoria = classifica[0]?.id;
+    $('#cl-categorie').replaceChildren(...classifica.map((c) => {
+      const b = el('button', { type: 'button', class: 'filtro', 'data-categoria': c.id, 'aria-pressed': String(c.id === categoria), text: c.nome });
+      b.addEventListener('click', () => scegliCategoria(c.id));
+      return b;
+    }));
+    disegnaClassifica();
+  } catch (err) {
+    esito.textContent = `Classifica non disponibile: ${err.message}`;
+    esito.classList.add('nota--errore');
+  }
+}
+
+const punti = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+const httpsOk = (u) => typeof u === 'string' && u.startsWith('https://');
+
+function vociClassifica(c) {
+  const ord = {
+    valore: (a, b) => b.valore - a.valore,
+    voto: (a, b) => b.voto - a.voto || a.prezzo - b.prezzo,
+    prezzo: (a, b) => a.prezzo - b.prezzo || b.voto - a.voto,
+  }[$('#cl-ordina').value];
+  return [...c.voci].sort(ord).slice(0, POSTI);
+}
+
+function rigaClassifica(v, pos, inLista) {
+  const alMinimo = v.minimo != null && v.sconto > 0 && v.prezzo <= v.minimo + 0.01;
+  const info = [
+    `PC · ${v.negozio || 'negozio'}`,
+    eur.format(v.prezzo) + (v.sconto > 0 ? ` invece di ${eur.format(v.pieno)} (-${v.sconto}%)` : ''),
+    v.scade ? `fino al ${dataLunga(v.scade)}` : null,
+  ].filter(Boolean).join(' · ');
+  const titolo = httpsOk(v.link) ? el('a', { href: v.link, target: '_blank', rel: 'noopener', text: v.titolo }) : el('span', { text: v.titolo });
+  const nome = el('span', { class: 'voce-cl__nome' }, titolo, el('span', { class: 'voce-cl__info', text: info }));
+  if (alMinimo) nome.append(el('span', { class: 'voce-cl__minimo', text: 'Minimo storico' }));
+
+  let azione;
+  if (!v.appid) {
+    azione = el('span', { class: 'voce-cl__nota', text: 'non su Steam' });
+  } else {
+    const gia = inLista.has('steam:' + v.appid);
+    azione = el('button', { type: 'button', class: 'btn btn--ghost btn--piccolo', text: gia ? '✓ Nella lista' : '+ Segui' });
+    azione.disabled = gia;
+    azione.setAttribute('aria-label', gia ? `${v.titolo} è già nella lista` : `Segui ${v.titolo}`);
+    azione.addEventListener('click', () => segui({ piattaforma: 'steam', codice: v.appid, titolo: v.titolo }, azione, null, '#classifica-esito'));
+  }
+  const vuota = () => el('span', { class: 'riga-amico__vuota' });
+  const img = httpsOk(v.immagine) ? el('img', { src: v.immagine, alt: '', loading: 'lazy', width: '92', height: '43' }) : vuota();
+  if (img.tagName === 'IMG') img.addEventListener('error', () => img.replaceWith(vuota()), { once: true });
+  return el('li', { class: 'voce-cl' + (alMinimo ? ' voce-cl--minimo' : '') },
+    el('span', { class: 'voce-cl__pos', text: String(pos) }),
+    img,
+    nome,
+    el('span', { class: 'voce-cl__numeri' },
+      el('span', { class: 'voce-cl__voto', title: 'Metascore di Metacritic', text: String(v.voto) }),
+      el('span', { class: 'voce-cl__valore', text: `${punti.format(v.valore)} pt/€` })),
+    azione);
+}
+
+function disegnaClassifica() {
+  if (!classifica) return;
+  const c = classifica.find((x) => x.id === categoria);
+  const esito = $('#classifica-esito');
+  esito.classList.remove('nota--errore');
+  $('#cl-descrizione').textContent = c?.descrizione || '';
+  const voci = c ? vociClassifica(c) : [];
+  const inLista = new Set(dati.giochi.map((g) => g.piattaforma + ':' + g.codice));
+  $('#classifica-lista').replaceChildren(...voci.map((v, i) => rigaClassifica(v, i + 1, inLista)));
+  esito.textContent = !c?.preso ? 'Questa categoria è in preparazione: riapri la pagina fra qualche minuto.'
+    : voci.length ? `Prezzi del ${oraBreve(c.preso)}.` : 'Nessun gioco in questa categoria, per ora.';
+}
+
 // ── AMICI: RADAR CO-OP ───────────────────────────────────────
 function rigaGioco(g, extra) {
   const sw = g.piattaforma === 'switch';
@@ -836,6 +933,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   np.checked = localStorage.getItem(PREFS_PRESI) !== 'no';
   np.addEventListener('change', () => { localStorage.setItem(PREFS_PRESI, np.checked ? 'si' : 'no'); disegnaRegali(); });
   $('#ordina').addEventListener('change', disegna);
+  $('#cl-ordina').addEventListener('change', disegnaClassifica);
+  // La classifica si scarica solo quando ci si avvicina alla sezione (e a volte si rifà in quel momento).
+  if ('IntersectionObserver' in window) {
+    const oss = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { oss.disconnect(); caricaClassifica(); } }, { rootMargin: '800px' });
+    oss.observe($('#classifica'));
+  } else caricaClassifica();
   $('#piattaforma').addEventListener('change', disegna);
   $$('.filtro').forEach((f) => f.addEventListener('click', () => {
     filtro = f.dataset.filtro;

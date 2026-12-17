@@ -29,6 +29,7 @@
         <a class="nav__logo" href="#cima">Prezzi giochi</a>
         <ul class="nav__links">
           <li><a href="#lista">Lista</a></li>
+          <li><a href="#classifica">Classifica</a></li>
           <li><a href="#gratis">Gratis</a></li>
           <li><a href="#aggiungi">Aggiungi</a></li>
           <li><a href="#piano">Piano</a></li>
@@ -167,6 +168,7 @@
                   <option value="stato">per occasione</option>
                   <option value="sconto">per sconto</option>
                   <option value="prezzo">per prezzo</option>
+                  <option value="voto">per voto Metacritic</option>
                   <option value="nome">per nome</option>
                   <option value="aggiunto">ultimi aggiunti</option>
                 </select>
@@ -175,6 +177,32 @@
           </div>
           <p class="nota" id="lista-esito" role="status"></p>
           <div class="griglia" id="griglia"></div>
+        </div>
+      </section>
+
+      <hr class="divider" />
+
+      <!-- ── CLASSIFICA VOTO / PREZZO ──────────────────────── -->
+      <section class="sezione" id="classifica" aria-labelledby="titolo-classifica">
+        <div class="container">
+          <span class="label">Classifica</span>
+          <h2 class="sezione__titolo" id="titolo-classifica" tabindex="-1">Più voto per ogni euro</h2>
+          <p class="testo">Per ogni categoria, i 20 giochi per PC col miglior rapporto fra <strong>voto della critica</strong> (Metascore di Metacritic) e <strong>prezzo di oggi</strong>, il migliore fra i negozi ufficiali in Italia, anche fuori offerta. Il valore è <strong>(voto − 60) ÷ prezzo</strong>: conta solo la parte del voto sopra la sufficienza. Se ti interessa solo il voto, ordina per voto.</p>
+          <div class="strumenti classifica__strumenti">
+            <div class="filtri" role="group" aria-label="Categoria" id="cl-categorie"></div>
+            <label class="ordina">
+              <span>Ordina</span>
+              <select id="cl-ordina">
+                <option value="valore">per valore</option>
+                <option value="voto">per voto</option>
+                <option value="prezzo">per prezzo</option>
+              </select>
+            </label>
+          </div>
+          <p class="testo classifica__descrizione" id="cl-descrizione"></p>
+          <p class="nota" id="classifica-esito" role="status">Carico la classifica…</p>
+          <ol class="classifica" id="classifica-lista"></ol>
+          <p class="nota classifica__fonte">Voti: Metascore di <a href="https://www.metacritic.com/" rel="noopener">Metacritic</a>, solo la critica, tramite <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a>. Ogni categoria si rifà ogni 12 ore, quando qualcuno apre questa sezione. Solo PC: per Switch non c'è una fonte gratuita che dia voto e prezzo insieme.</p>
         </div>
       </section>
 
@@ -294,6 +322,11 @@
             <span class="card__badge">Compra o aspetta</span>
             <h3 class="card__title">Il verdetto</h3>
             <p class="card__desc">Ogni gioco ha un consiglio in parole, con il motivo: minimo storico, distanza dal minimo, <em>date ufficiali dei saldi Steam</em> (pubblicate da Valve), scadenza dello sconto Nintendo e il tuo prezzo obiettivo. Nessuna previsione inventata: solo dati che si possono controllare.</p>
+          </article>
+          <article class="card">
+            <span class="card__badge">Metacritic + IsThereAnyDeal</span>
+            <h3 class="card__title">La classifica</h3>
+            <p class="card__desc">Cinque categorie (tripla A, indie, usciti da poco, capolavori, sotto 5 €): in un elenco unico vincerebbero sempre i classici a 1 €. Per ogni <em>Metascore</em> prendo da IsThereAnyDeal i giochi PC più seguiti con un prezzo in Italia, poi tengo i 20 col miglior valore. Il valore è (voto − 60) ÷ prezzo. Il voto è solo quello della critica, non quello degli utenti. Nelle card della lista c'è lo stesso voto; per i giochi Switch è quello della versione PC.</p>
           </article>
           <article class="card">
             <span class="card__badge">Dopo l'acquisto</span>

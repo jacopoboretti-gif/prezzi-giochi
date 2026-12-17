@@ -260,3 +260,43 @@ export async function storicoSteamItad(chiave, id, dal = '2022-12-01T00:00:00Z')
   const r = await itad(chiave, `/games/history/v2?id=${encodeURIComponent(id)}&country=IT&shops=${ITAD_STEAM}&since=${encodeURIComponent(dal)}`);
   return (r || []).filter((x) => x.deal?.price).map((x) => ({ t: x.timestamp, prezzo: x.deal.price.amount }));
 }
+
+// ── Classifica voto/prezzo (Metascore di Metacritic, via ITAD) ──────────────
+// L'elenco offerte di ITAD si filtra per Metascore: chiedendo un voto alla volta il voto è esatto
+// senza aprire la scheda di ogni gioco.
+
+/**
+ * Giochi PC con quel Metascore e un prezzo in Italia (anche fuori offerta), con filtri in più
+ * (prezzo pieno, data di uscita…) e ordine di ITAD: 'rank' = i più seguiti, 'price' = i più economici.
+ */
+export async function giochiPerVoto(chiave, voto, { ordine = 'rank', quanti = 10, filtro = {} } = {}) {
+  const f = encodeURIComponent(JSON.stringify({ type: [1], price: { min: 0.01, max: null }, ...filtro, metaCritic: { min: voto, max: voto } }));
+  const d = await itad(chiave, `/deals/v2?country=IT&limit=${quanti}&sort=${ordine}&mature=false&nondeals=true&filter=${f}`);
+  return (d?.list || []).filter((x) => x.type === 'game' && x.deal?.price?.amount > 0).map((x) => ({
+    id: x.id, titolo: x.title, voto,
+    prezzo: x.deal.price.amount, pieno: x.deal.regular?.amount ?? x.deal.price.amount, sconto: x.deal.cut || 0,
+    negozio: x.deal.shop?.name || null, link: x.deal.url || null,
+    minimo: x.deal.historyLow?.amount ?? null, scade: x.deal.expiry || null,
+    immagine: x.assets?.banner145 || null,
+  }));
+}
+
+/** id ITAD → appid Steam (null se il gioco non è su Steam). */
+export async function appidDaItad(chiave, ids) {
+  const fuori = {};
+  for (const lotto of aLotti([...new Set(ids)], 500)) {
+    const r = await itad(chiave, `/lookup/shop/${ITAD_STEAM}/id/v1`, lotto);
+    for (const id of lotto) {
+      const app = (r?.[id] || []).find((s) => /^app\/\d+$/.test(s));
+      fuori[id] = app ? app.slice(4) : null;
+    }
+  }
+  return fuori;
+}
+
+/** Metascore di un gioco (null se non ce l'ha). */
+export async function metascore(chiave, id) {
+  const d = await itad(chiave, `/games/info/v2?id=${encodeURIComponent(id)}`);
+  const m = (d?.reviews || []).find((r) => r.source === 'Metascore');
+  return Number.isInteger(m?.score) ? m.score : null;
+}

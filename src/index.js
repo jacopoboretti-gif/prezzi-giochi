@@ -20,7 +20,8 @@
 //
 // In più: verdetto "compra o aspetta" (verdetto.js + calendario.js), gemelli PC/Switch,
 // radar co-op fra liste di amici, guardiano del rimborso (rimborso.js), stima del prezzo ai saldi
-// (stima.js, con lo storico di IsThereAnyDeal), piano acquisti col budget (piano.js), giochi regalati (regali.js).
+// (stima.js, con lo storico di IsThereAnyDeal), piano acquisti col budget (piano.js), giochi regalati (regali.js),
+// classifica voto Metacritic / prezzo (classifica.js, si aggiorna quando la si apre).
 
 import { aLotti, cercaGemello, cercaSteam, cercaSwitch, idItad, prezziEshop, prezziItad, prezziSteam, scheda, storicoSteamItad } from './fonti.js';
 import { saldiSteam } from './calendario.js';
@@ -29,6 +30,7 @@ import { guardia, rigaAvvisoRimborso } from './rimborso.js';
 import { minimiPerStagione, stimaSaldo } from './stima.js';
 import { piano } from './piano.js';
 import { minore, normalizza, tuttiRegali } from './regali.js';
+import { aggiornaCategoria, daRifare, leggiCategorie } from './classifica.js';
 
 const TOLLERANZA = 0.01;   // $: "minimo storico" se l'offerta è entro un centesimo dal minimo
 const VICINO = 0.10;       // "vicino al minimo" se entro il 10%
@@ -385,6 +387,7 @@ function vistaGioco(g, minimi, storico) {
     gemello: gm && !g.gemello_no ? { ...gm, negozio: leggiJson(g.gemello_prezzo) } : null,
     minimo_visto: minimi?.[g.id] || null, obiettivo: g.obiettivo ?? null, aggiunto: g.aggiunto,
     priorita: g.priorita ? 1 : 0,
+    voto: g.voto ?? null,
     stagioni: leggiJson(g.stagioni),
     comprato: g.comprato_il
       ? guardia({ il: g.comprato_il, prezzo: g.comprato_prezzo, dove: g.comprato_dove }, dati.negozio?.prezzo ?? null)
@@ -540,7 +543,7 @@ async function corpo(request) {
   try { return await request.json(); } catch { return null; }
 }
 
-async function api(request, env, url) {
+async function api(request, env, url, ctx) {
   const percorso = url.pathname;
   const metodo = request.method;
 
@@ -560,6 +563,20 @@ async function api(request, env, url) {
   if (!l) return errore(401, 'Link della lista mancante o non valido');
 
   if (percorso === '/api/stato' && metodo === 'GET') return json(await statoLista(env, l));
+
+  // Classifica voto/prezzo: uguale per tutte le liste, la pagina ordina da sé.
+  // Si rifà una categoria per volta, la più vecchia se ha più di 12 ore: chi apre aspetta solo
+  // se quella categoria non c'è ancora, altrimenti vede la precedente e la nuova arriva alla visita dopo.
+  if (percorso === '/api/classifica' && metodo === 'GET') {
+    const categorie = await leggiCategorie(env.DB);
+    const id = env.ITAD_KEY ? await daRifare(env.DB, categorie) : null;
+    if (id) {
+      const lavoro = aggiornaCategoria(env, id).catch((e) => { console.log('classifica non aggiornata', id, e.message); return null; });
+      const c = categorie.find((x) => x.id === id);
+      if (c.preso) ctx.waitUntil(lavoro); else Object.assign(c, await lavoro);
+    }
+    return json({ categorie });
+  }
 
   if (percorso === '/api/cerca' && metodo === 'GET') {
     const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
@@ -812,11 +829,11 @@ async function giro(env, origine) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
       try {
-        return await api(request, env, url);
+        return await api(request, env, url, ctx);
       } catch (e) {
         console.log('errore API', e.stack || e.message);
         return errore(500, 'Errore interno, riprova');
