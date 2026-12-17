@@ -21,9 +21,10 @@
 // In più: verdetto "compra o aspetta" (verdetto.js + calendario.js), gemelli PC/Switch,
 // radar co-op fra liste di amici, guardiano del rimborso (rimborso.js), stima del prezzo ai saldi
 // (stima.js, con lo storico di IsThereAnyDeal), piano acquisti col budget (piano.js), giochi regalati (regali.js),
-// classifica voto Metacritic / prezzo (classifica.js, si aggiorna quando la si apre).
+// classifica voto Metacritic / prezzo (classifica.js, si aggiorna quando la si apre),
+// italiano, abbonamenti e bundle (extra.js, quando si apre la pagina), prezzo pieno alzato (rialzo).
 
-import { aLotti, cercaGemello, cercaSteam, cercaSwitch, idItad, prezziEshop, prezziItad, prezziSteam, scheda, storicoSteamItad } from './fonti.js';
+import { aLotti, cercaGemello, cercaSteam, cercaSwitch, idItad, prezziEshop, prezziItad, prezziSteam, scheda, storicoSteamItad, ultimoRialzo } from './fonti.js';
 import { saldiSteam } from './calendario.js';
 import { verdetto } from './verdetto.js';
 import { guardia, rigaAvvisoRimborso } from './rimborso.js';
@@ -31,6 +32,7 @@ import { minimiPerStagione, stimaSaldo } from './stima.js';
 import { piano } from './piano.js';
 import { minore, normalizza, tuttiRegali } from './regali.js';
 import { aggiornaCategoria, daRifare, leggiCategorie } from './classifica.js';
+import { arricchisci } from './extra.js';
 
 const TOLLERANZA = 0.01;   // $: "minimo storico" se l'offerta è entro un centesimo dal minimo
 const VICINO = 0.10;       // "vicino al minimo" se entro il 10%
@@ -45,6 +47,7 @@ const INVITI_APERTI_MAX = 10;           // inviti non ancora usati per lista
 const INVITATI_MAX = 25;                // liste nate dagli inviti di una lista
 const INVITI_SBAGLIATI_MAX = 100;       // codici d'invito sbagliati al giorno, in tutto
 const REGALI_OGNI = 6 * 3600 * 1000;    // i regali si ricontrollano anche aprendo la pagina, se più vecchi di 6 ore
+const RIALZO_AVVISO_GIORNI = 7;          // un prezzo pieno alzato si avvisa solo se recente
 const REGALI_AVVISO_MAX = 6;            // regali nuovi per messaggio Telegram (prima quelli della lista e i più ricchi)
 
 // ── utilità ─────────────────────────────────────────────────────────────
@@ -146,8 +149,11 @@ async function aggiornaStagioni(env, giochi, massimo) {
     try {
       const punti = await storicoSteamItad(env.ITAD_KEY, g.itad_id);
       const st = minimiPerStagione(punti);
-      await env.DB.prepare('UPDATE giochi SET stagioni = ?, stagioni_preso = ? WHERE id = ?')
-        .bind(st ? JSON.stringify(st) : null, oggi(), g.id).run();
+      // Ultimo aumento del prezzo pieno su Steam: si tiene il più recente fra ITAD e i nostri controlli.
+      const r = ultimoRialzo(punti), prima = leggiJson(g.rialzo);
+      if (r && (!prima || r.data > prima.data)) g.rialzo = JSON.stringify(r);
+      await env.DB.prepare('UPDATE giochi SET stagioni = ?, stagioni_preso = ?, rialzo = ? WHERE id = ?')
+        .bind(st ? JSON.stringify(st) : null, oggi(), g.rialzo ?? null, g.id).run();
       fatti++;
     } catch (e) { console.log('storico ITAD non preso per', g.titolo, e.message); break; }   // limite raggiunto: si riprende al giro dopo
   }
@@ -249,15 +255,24 @@ async function aggiornaGiochi(env, giochi, { giroAvvisi = false, gemelli = 2 } =
     // Gli avvisi confrontano con l'ultimo giro programmato: un "Aggiorna" a mano non li fa perdere.
     const avvisato = leggiJson(g.avvisato);
     const stato = classifica(g, g._negozio, g._cs, minimi[g.id]?.prezzo);
+    // Prezzo pieno alzato dal negozio (Steam o eShop) rispetto al controllo precedente.
+    const pienoPrima = leggiJson(g.dati)?.negozio?.pieno, pienoOra = g._negozio?.pieno;
+    if (pienoPrima > 0 && pienoOra > pienoPrima * 1.01 + 0.005) {
+      g.rialzo = JSON.stringify({ data: giorno, da: pienoPrima, a: pienoOra });
+    }
+    const rialzo = leggiJson(g.rialzo);
+    const rialzoNuovo = rialzo && rialzo.data > (avvisato?.rialzo || '')
+      && Date.now() - Date.parse(rialzo.data) <= RIALZO_AVVISO_GIORNI * 86_400_000 ? rialzo : null;
     const dati = JSON.stringify({ negozio: g._negozio, cheapshark: g._cs });
     const gp = JSON.stringify(g._gemelloPrezzo);
     if (giroAvvisi) {
-      if (avvisato) cambi.push({ gioco: g, prima: avvisato, dopo: { negozio: g._negozio, cheapshark: g._cs }, stato });
-      aggiorna.push(db.prepare('UPDATE giochi SET stato = ?, dati = ?, gemello_prezzo = ?, aggiornato = ?, avvisato = ? WHERE id = ?')
-        .bind(stato, dati, gp, adesso(), JSON.stringify({ stato, prezzo: g._negozio?.prezzo ?? null }), g.id));
+      if (avvisato) cambi.push({ gioco: g, prima: avvisato, dopo: { negozio: g._negozio, cheapshark: g._cs }, stato, rialzo: rialzoNuovo });
+      const ricorda = { stato, prezzo: g._negozio?.prezzo ?? null, rialzo: rialzo?.data ?? avvisato?.rialzo ?? null };
+      aggiorna.push(db.prepare('UPDATE giochi SET stato = ?, dati = ?, gemello_prezzo = ?, aggiornato = ?, avvisato = ?, rialzo = ? WHERE id = ?')
+        .bind(stato, dati, gp, adesso(), JSON.stringify(ricorda), g.rialzo ?? null, g.id));
     } else {
-      aggiorna.push(db.prepare('UPDATE giochi SET stato = ?, dati = ?, gemello_prezzo = ?, aggiornato = ? WHERE id = ?')
-        .bind(stato, dati, gp, adesso(), g.id));
+      aggiorna.push(db.prepare('UPDATE giochi SET stato = ?, dati = ?, gemello_prezzo = ?, aggiornato = ?, rialzo = ? WHERE id = ?')
+        .bind(stato, dati, gp, adesso(), g.rialzo ?? null, g.id));
     }
   }
   for (const lotto of aLotti(aggiorna, 50)) await db.batch(lotto);
@@ -267,6 +282,9 @@ async function aggiornaGiochi(env, giochi, { giroAvvisi = false, gemelli = 2 } =
 // ── avvisi Telegram ───────────────────────────────────────────────────
 const eur = (x) => x.toFixed(2).replace('.', ',') + ' €';
 const usd = (x) => '$ ' + x.toFixed(2).replace('.', ',');
+const dataLunga = (iso) => new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', timeZone: 'Europe/Rome' }).format(new Date(iso));
+// Steamworks: «A product cannot be discounted for 30 days following a price increase», anche ai saldi stagionali.
+const fineBlocco = (giorno) => new Date(Date.parse(giorno + 'T12:00:00Z') + 30 * 86_400_000).toISOString().slice(0, 10);
 
 function righeAvviso(c, obiettivo, amici) {
   const t = c.gioco.titolo, righe = [];
@@ -283,6 +301,13 @@ function righeAvviso(c, obiettivo, amici) {
   }
   if (obiettivo && s && s.prezzo <= obiettivo && !(pp != null && pp <= obiettivo)) {
     righe.push(`🎯 ${t}: ${eur(s.prezzo)} su ${dove}, sotto il tuo obiettivo di ${eur(obiettivo)}`);
+  }
+  if (c.rialzo) {
+    const r = c.rialzo;
+    const giorno = dataLunga(fineBlocco(r.data));
+    const regola = c.gioco.piattaforma === 'steam'
+      ? ` Per le regole di Steam non può andare in sconto prima ${/^(1|8|11)\s/.test(giorno) ? "dell'" : 'del '}${giorno}.` : '';
+    righe.push(`📈 ${t}: prezzo pieno ${c.gioco.piattaforma === 'switch' ? "sull'eShop" : 'su Steam'} alzato da ${eur(r.da)} a ${eur(r.a)}.${regola}`);
   }
   return righe;
 }
@@ -388,6 +413,10 @@ function vistaGioco(g, minimi, storico) {
     minimo_visto: minimi?.[g.id] || null, obiettivo: g.obiettivo ?? null, aggiunto: g.aggiunto,
     priorita: g.priorita ? 1 : 0,
     voto: g.voto ?? null,
+    lingua: g.lingua || null,
+    abbonamenti: leggiJson(g.abbonamenti),
+    bundle: leggiJson(g.bundle),
+    rialzo: leggiJson(g.rialzo),
     stagioni: leggiJson(g.stagioni),
     comprato: g.comprato_il
       ? guardia({ il: g.comprato_il, prezzo: g.comprato_prezzo, dove: g.comprato_dove }, dati.negozio?.prezzo ?? null)
@@ -562,7 +591,11 @@ async function api(request, env, url, ctx) {
   const l = await lista(request, env);
   if (!l) return errore(401, 'Link della lista mancante o non valido');
 
-  if (percorso === '/api/stato' && metodo === 'GET') return json(await statoLista(env, l));
+  if (percorso === '/api/stato' && metodo === 'GET') {
+    // Italiano, abbonamenti e bundle: dopo la risposta, se qualcosa è da aggiornare (arriva alla visita dopo).
+    ctx.waitUntil(arricchisci(env).catch((e) => console.log('dati in più non aggiornati', e.message)));
+    return json(await statoLista(env, l));
+  }
 
   // Classifica voto/prezzo: uguale per tutte le liste, la pagina ordina da sé.
   // Si rifà una categoria per volta, la più vecchia se ha più di 12 ore: chi apre aspetta solo
@@ -603,14 +636,15 @@ async function api(request, env, url, ctx) {
       try { s = await scheda(piattaforma, codice); } catch { return errore(502, 'Il negozio non risponde, riprova tra poco'); }
       if (!s) return errore(404, 'Gioco non trovato nel negozio');
       g = await env.DB.prepare(
-        'INSERT INTO giochi (piattaforma, codice, titolo, immagine, link, sistema, gruppo) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *',
-      ).bind(piattaforma, codice, s.titolo, s.immagine, s.link, s.sistema, JSON.stringify(s.gruppo)).first();
+        'INSERT INTO giochi (piattaforma, codice, titolo, immagine, link, sistema, gruppo, lingua) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *',
+      ).bind(piattaforma, codice, s.titolo, s.immagine, s.link, s.sistema, JSON.stringify(s.gruppo), s.lingua ?? null).first();
     }
     const r = await env.DB.prepare('INSERT OR IGNORE INTO seguiti (lista_id, gioco_id) VALUES (?, ?)').bind(l.id, g.id).run();
     if (!r.meta.changes) return errore(409, `${g.titolo} è già nella lista`);
     if (!g.aggiornato) {
       try { await aggiornaGiochi(env, [g], { gemelli: 1 }); } catch (e) { console.log('primo prezzo non riuscito', e.message); }
       try { await aggiornaStagioni(env, [g], 1); } catch (e) { console.log('storico non preso', e.message); }
+      ctx.waitUntil(arricchisci(env).catch((e) => console.log('dati in più non aggiornati', e.message)));
     }
     return json(await statoLista(env, l));
   }

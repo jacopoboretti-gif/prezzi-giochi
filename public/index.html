@@ -163,6 +163,7 @@
                 <button type="button" class="filtro" data-filtro="minimo" aria-pressed="false">Al minimo</button>
                 <button type="button" class="filtro" data-filtro="sconto" aria-pressed="false">In offerta</button>
                 <button type="button" class="filtro" data-filtro="pieno" aria-pressed="false">Prezzo pieno</button>
+                <button type="button" class="filtro" data-filtro="italiano" aria-pressed="false">In italiano</button>
                 <button type="button" class="filtro" data-filtro="comprati" aria-pressed="false">Comprati</button>
               </div>
               <label class="ordina">
@@ -363,6 +364,21 @@
             <span class="card__badge">Metacritic + IsThereAnyDeal</span>
             <h3 class="card__title">La classifica</h3>
             <p class="card__desc">Cinque categorie (tripla A, indie, usciti da poco, capolavori, sotto 5 €): in un elenco unico vincerebbero sempre i classici a 1 €. Per ogni <em>Metascore</em> prendo da IsThereAnyDeal i giochi PC più seguiti con un prezzo in Italia, poi tengo i 20 col miglior valore. Il valore è (voto − 60) ÷ prezzo. Il voto è solo quello della critica, non quello degli utenti. Nelle card della lista c'è lo stesso voto; per i giochi Switch è quello della versione PC.</p>
+          </article>
+          <article class="card">
+            <span class="card__badge">Italiano · Steam + Nintendo</span>
+            <h3 class="card__title">In che lingua</h3>
+            <p class="card__desc">Steam dice per ogni gioco se l'italiano c'è e se ha l'<em>audio completo</em>, come lo dichiara lo sviluppatore: «Audio in italiano», «Testi in italiano» (interfaccia e sottotitoli) o «Niente italiano». Nintendo elenca solo le lingue, senza dire se testi o audio: «In italiano». Il filtro <em>In italiano</em> della lista tiene solo questi giochi.</p>
+          </article>
+          <article class="card">
+            <span class="card__badge">Abbonamenti · Bundle · IsThereAnyDeal</span>
+            <h3 class="card__title">Forse ce l'hai già</h3>
+            <p class="card__desc">Da IsThereAnyDeal so se un gioco PC è incluso in un abbonamento (Game Pass, EA Play, Ubisoft+…) e in quali bundle è stato (Humble, Fanatical…). Se adesso è in un bundle che costa meno del prezzo migliore, il verdetto lo dice e la card ha il link alla pagina del bundle. Se è stato in un bundle più economico, il verdetto lo ricorda: può tornarci.</p>
+          </article>
+          <article class="card">
+            <span class="card__badge">Prezzo alzato</span>
+            <h3 class="card__title">Quando il prezzo sale</h3>
+            <p class="card__desc">Se Steam o l'eShop alzano il prezzo pieno, lo segno, con un avviso Telegram nei primi giorni. Le <a href="https://partner.steamgames.com/doc/marketing/discounts" rel="noopener">regole di Steam</a> vietano gli sconti per <em>30 giorni</em> dopo un aumento, saldi stagionali compresi: il verdetto dice da che giorno può tornare in sconto e quali saldi salta. Se uno sconto parte dal prezzo alzato, dico quanto risparmi davvero rispetto a prima.</p>
           </article>
           <article class="card">
             <span class="card__badge">Dopo l'acquisto</span>

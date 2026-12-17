@@ -51,6 +51,18 @@ E altre tre che non abbiamo trovato altrove:
   «+ Segui» aggiunge un gioco alla lista. Le card mostrano lo stesso voto (per i giochi Switch quello
   della versione PC, dal gemello Steam).
 
+- **In che lingua.** Ogni card dice se il gioco è in italiano: su Steam con l'audio completo
+  («Audio in italiano», come lo dichiara lo sviluppatore) o solo testi e sottotitoli; su Switch solo
+  se l'italiano c'è, perché Nintendo non distingue. Filtro «In italiano» nella lista.
+- **Abbonamenti e bundle.** Da IsThereAnyDeal: se un gioco PC è in Game Pass, EA Play, Ubisoft+…, e
+  se è in un bundle adesso o lo è stato a meno del prezzo di oggi. Il verdetto lo dice (`src/extra.js`,
+  aggiornato quando si apre la pagina, pochi giochi per volta).
+- **Prezzo pieno alzato.** Se Steam o l'eShop alzano il prezzo pieno lo si segna (dai controlli e dallo
+  storico ITAD) e parte un avviso Telegram. Le
+  [regole di Steamworks](https://partner.steamgames.com/doc/marketing/discounts) vietano gli sconti per
+  30 giorni dopo un aumento, saldi stagionali compresi: il verdetto dice da quando può tornare in sconto
+  e quali saldi salta, e quanto si risparmia davvero se uno sconto parte dal prezzo alzato.
+
 Gira su Cloudflare Workers (piano gratuito) con un database D1. Nessuna libreria nella pagina:
 HTML, CSS e JavaScript scritti a mano.
 
@@ -67,6 +79,7 @@ src/stima.js            minimi passati per stagione di saldi e stima
 src/piano.js            piano acquisti col budget
 src/regali.js           giochi regalati (Epic Games Store + GamerPower)
 src/classifica.js       classifica voto/prezzo e voti Metacritic dei giochi seguiti
+src/extra.js            italiano, abbonamenti e bundle dei giochi seguiti (quando si apre la pagina)
 migrations/             schema del database D1
 strumenti/
   nuova-lista.mjs       crea una lista e stampa il suo link personale

@@ -59,10 +59,27 @@ function gruppoSteam(categorie = []) {
   return { multi: true, coop, etichetta };
 }
 
+// Italiano su Steam: l'elenco delle lingue (chiesto con l=italian) segna con un asterisco quelle
+// con l'audio completo. "audio" = doppiato, "testi" = interfaccia e sottotitoli, "no" = niente italiano.
+export function linguaSteam(elenco) {
+  if (typeof elenco !== 'string' || !elenco.trim()) return null;
+  const voci = elenco.split(/<br\s*\/?>/i)[0].split(',').map((x) => x.trim());
+  const it = voci.find((x) => /^italiano\b/i.test(x.replace(/<[^>]+>/g, '')));
+  if (!it) return 'no';
+  return /<strong>\*<\/strong>|\*/.test(it) ? 'audio' : 'testi';
+}
+
+/** Lingua italiana di un gioco Steam (una richiesta). */
+export async function linguaSteamDi(appid) {
+  const d = await scarica(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=it&l=italian&filters=basic`);
+  const v = d?.[appid];
+  return v?.success ? linguaSteam(v.data?.supported_languages) || 'no' : null;
+}
+
 // ── Nintendo ───────────────────────────────────────────────────────────
 const SOLR = 'https://searching.nintendo-europe.com/it/select';
 const CAMPI_SOLR = 'title,nsuid_txt,url,image_url_h2x1_s,price_regular_f,price_discounted_f,price_has_discount_b,'
-  + 'system_names_txt,playable_on_txt,players_to,players_to_local_i,players_to_online_i';
+  + 'system_names_txt,playable_on_txt,players_to,players_to_local_i,players_to_online_i,language_availability';
 const FQ_SWITCH = 'type:GAME AND (playable_on_txt:HAC OR playable_on_txt:BEE) AND nsuid_txt:*';
 // Codici eShop europei: 7001… = gioco singolo; 7007… = gioco venduto come pacchetto
 // (746 giochi Switch esistono solo così, es. It Takes Two per Switch 1).
@@ -99,6 +116,21 @@ const sistema = (d) => {
   return p.includes('BEE') && !p.includes('HAC') ? 'Nintendo Switch 2' : 'Nintendo Switch';
 };
 const pulisciSolr = (q) => q.replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Nintendo elenca le lingue senza dire se sono doppiaggio o testi: "si" = c'è l'italiano.
+const linguaSwitch = (d) => (Array.isArray(d.language_availability)
+  ? (d.language_availability.join(',').toLowerCase().split(/[,\s]+/).includes('italian') ? 'si' : 'no')
+  : null);
+
+/** nsuid → lingua italiana ('si' | 'no' | null), con una richiesta per lotto. */
+export async function lingueSwitch(nsuids) {
+  const fuori = {};
+  for (const lotto of aLotti([...new Set(nsuids)].filter((n) => NSUID_VALIDO.test(n)), 30)) {
+    const docs = await solr('*', `nsuid_txt:(${lotto.join(' OR ')})`, lotto.length * 2);
+    for (const d of docs) for (const n of d.nsuid_txt || []) if (lotto.includes(n)) fuori[n] = linguaSwitch(d);
+  }
+  return fuori;
+}
 
 // Nintendo dice quanti giocano in locale e online, non se in cooperazione o in sfida.
 function gruppoSwitch(d) {
@@ -155,6 +187,7 @@ export async function scheda(piattaforma, codice) {
       immagine: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${codice}/header.jpg`,
       link: `https://store.steampowered.com/app/${codice}/`,
       gruppo: gruppoSteam(v.data.categories),
+      lingua: linguaSteam(v.data.supported_languages) || 'no',
     };
   }
   if (!NSUID_VALIDO.test(codice)) return null;
@@ -164,6 +197,7 @@ export async function scheda(piattaforma, codice) {
     titolo: x.title, sistema: sistema(x), immagine: x.image_url_h2x1_s || null,
     link: x.url ? `https://www.nintendo.com${x.url}` : null,
     gruppo: gruppoSwitch(x),
+    lingua: linguaSwitch(x),
   };
 }
 
@@ -255,10 +289,60 @@ export async function prezziItad(chiave, ids) {
   return fuori;
 }
 
-/** Storico dei prezzi Steam in Italia (cambi di prezzo) dal giorno indicato: [{ t, prezzo }]. */
+/** Storico dei prezzi Steam in Italia (cambi di prezzo) dal giorno indicato: [{ t, prezzo, pieno }]. */
 export async function storicoSteamItad(chiave, id, dal = '2022-12-01T00:00:00Z') {
   const r = await itad(chiave, `/games/history/v2?id=${encodeURIComponent(id)}&country=IT&shops=${ITAD_STEAM}&since=${encodeURIComponent(dal)}`);
-  return (r || []).filter((x) => x.deal?.price).map((x) => ({ t: x.timestamp, prezzo: x.deal.price.amount }));
+  return (r || []).filter((x) => x.deal?.price).map((x) => ({ t: x.timestamp, prezzo: x.deal.price.amount, pieno: x.deal.regular?.amount ?? null }));
+}
+
+/** Ultimo aumento del prezzo pieno nello storico: { data, da, a } o null. */
+export function ultimoRialzo(punti) {
+  const ordinati = [...punti].filter((p) => p.pieno > 0).sort((a, b) => a.t.localeCompare(b.t));
+  let fuori = null;
+  for (let i = 1; i < ordinati.length; i++) {
+    const prima = ordinati[i - 1].pieno, dopo = ordinati[i].pieno;
+    if (dopo > prima * 1.01 + 0.005) fuori = { data: ordinati[i].t.slice(0, 10), da: prima, a: dopo };
+  }
+  return fuori;
+}
+
+/** Abbonamenti che includono i giochi (Game Pass, EA Play, Ubisoft+…): id ITAD → [{ nome, esce }]. */
+export async function abbonamentiItad(chiave, ids) {
+  const fuori = {};
+  for (const lotto of aLotti([...new Set(ids)], 200)) {
+    const r = await itad(chiave, '/games/subs/v1?country=IT', lotto);
+    for (const id of lotto) fuori[id] = [];
+    for (const x of r || []) fuori[x.id] = (x.subs || []).map((s) => ({ nome: s.name, esce: s.leaving || null }));
+  }
+  return fuori;
+}
+
+/**
+ * Bundle di un gioco (Humble, Fanatical…): quello in corso al prezzo più basso che lo contiene,
+ * e il più economico fra quelli passati. Il prezzo è quello del livello del bundle in cui c'è il gioco.
+ * Il link è la pagina del bundle su IsThereAnyDeal, non modificata.
+ */
+export async function bundleItad(chiave, id) {
+  const lista = await itad(chiave, `/games/bundles/v2?id=${encodeURIComponent(id)}&country=IT&expired=true`);
+  const ora = Date.now();
+  const voci = [];
+  for (const b of lista || []) {
+    const livello = (b.tiers || []).filter((t) => t.price?.amount > 0 && (t.games || []).some((g) => g.id === id))
+      .sort((x, y) => x.price.amount - y.price.amount)[0];
+    if (!livello) continue;
+    voci.push({
+      titolo: String(b.title || '').trim(), negozio: b.page?.name || null,
+      prezzo: livello.price.amount, valuta: livello.price.currency,
+      giochi: b.counts?.games ?? null, inizio: b.publish || null, fine: b.expiry || null,
+      link: b.details || null,
+      attivo: (!b.expiry || Date.parse(b.expiry) > ora) && (!b.publish || Date.parse(b.publish) <= ora),
+    });
+  }
+  const euro = (v) => v.valuta === 'EUR';
+  const attivo = voci.filter((v) => v.attivo && euro(v)).sort((a, b) => a.prezzo - b.prezzo)[0] || null;
+  const passati = voci.filter((v) => !v.attivo && euro(v));
+  const minimo = passati.sort((a, b) => a.prezzo - b.prezzo)[0] || null;
+  return { attivo, passati: passati.length, minimo };
 }
 
 // ── Classifica voto/prezzo (Metascore di Metacritic, via ITAD) ──────────────

@@ -209,7 +209,25 @@ function card(g) {
     const pc = g.piattaforma === 'switch' ? ' (PC)' : '';
     chips.append(el('li', { class: 'chip chip--voto', title: `Metascore di Metacritic${pc ? ' della versione PC con lo stesso titolo' : ''}`, text: `Metacritic ${g.voto}${pc}` }));
   }
+  const lingua = {
+    audio: ['Audio in italiano', 'Steam: italiano con supporto audio completo, come lo dichiara lo sviluppatore'],
+    testi: ['Testi in italiano', 'Steam: interfaccia e sottotitoli in italiano, audio in altre lingue'],
+    si: ['In italiano', "Nintendo: l'italiano è fra le lingue del gioco (non dice se testi o audio)"],
+    no: ['Niente italiano', sw ? "Nintendo: l'italiano non è fra le lingue del gioco" : "Steam: l'italiano non è fra le lingue del gioco"],
+  }[g.lingua];
+  if (lingua) chips.append(el('li', { class: 'chip ' + (g.lingua === 'no' ? 'chip--spento' : 'chip--lingua'), title: lingua[1], text: lingua[0] }));
   if (g.gruppo?.multi) chips.append(el('li', { class: 'chip' + (g.gruppo.coop ? ' chip--coop' : ''), text: g.gruppo.etichetta }));
+  for (const a of new Set((g.abbonamenti || []).map((x) => x.nome))) {
+    chips.append(el('li', { class: 'chip chip--abbonamento', title: 'Incluso in questo abbonamento (fonte: IsThereAnyDeal)', text: `In ${a}` }));
+  }
+  if (g.bundle?.attivo && /^https:\/\//.test(g.bundle.attivo.link || '')) {
+    const b = g.bundle.attivo;
+    chips.append(el('li', { class: 'chip chip--gratis' },
+      el('a', { href: b.link, target: '_blank', rel: 'noopener', title: `${b.titolo}${b.negozio ? ' · ' + b.negozio : ''} (pagina su IsThereAnyDeal)`, text: `📦 In bundle a ${eur.format(b.prezzo)}` })));
+  }
+  if (g.rialzo && Date.now() - Date.parse(g.rialzo.data) < 60 * 86_400_000) {
+    chips.append(el('li', { class: 'chip chip--rialzo', title: `Prezzo pieno ${sw ? "sull'eShop" : 'su Steam'} da ${eur.format(g.rialzo.da)} a ${eur.format(g.rialzo.a)}`, text: `📈 Prezzo alzato il ${dataBreve(g.rialzo.data)}` }));
+  }
   if (g.amici?.length) chips.append(el('li', { class: 'chip chip--amici', text: `👥 anche ${g.amici.join(', ')}` }));
   if (g.amici_hanno?.length) chips.append(el('li', { class: 'chip chip--ha', text: `✓ ce l'ha ${g.amici_hanno.join(', ')}` }));
   if (g.regalo) {
@@ -438,6 +456,7 @@ function disegna() {
     .filter((g) => filtro === 'tutti'
       || (filtro === 'compra' && g.verdetto?.azione === 'compra')
       || (filtro === 'comprati' && g.comprato)
+      || (filtro === 'italiano' && ['audio', 'testi', 'si'].includes(g.lingua))
       || (filtro === 'minimo' && ['minimo', 'visto', 'vicino'].includes(g.stato))
       || (filtro === 'sconto' && g.stato !== 'pieno' && g.stato !== 'attesa')
       || (filtro === 'pieno' && g.stato === 'pieno'))

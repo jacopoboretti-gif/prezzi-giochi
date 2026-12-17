@@ -759,6 +759,10 @@ input::placeholder { color: var(--text-muted); opacity: 1; }
 .classifica__fonte { margin-top: var(--space-md); max-width: 640px; }
 .classifica__fonte a { color: var(--text-secondary); }
 .chip--voto { border-color: var(--accent-dim); color: var(--text-primary); }
+.chip--lingua { border-color: rgba(111, 216, 198, 0.45); color: var(--text-primary); }
+.chip--spento { color: var(--text-muted); border-style: dashed; }
+.chip--abbonamento { border-color: rgba(189, 232, 92, 0.5); color: var(--lime); }
+.chip--rialzo { border-color: rgba(255, 176, 92, 0.55); color: #ffc483; }
 
 @media (max-width: 640px) {
   .voce-cl { grid-template-columns: 1.8rem 64px 1fr auto; row-gap: 0.4rem; }
