@@ -57,37 +57,38 @@ function el(tag, attr = {}, ...figli) {
   return n;
 }
 
-// ── SCHEDE: «La mia lista» e «Scopri» ────────────────────────
-// Due pagine nella stessa pagina: si vede una scheda per volta, la pagina ricorda l'ultima.
-const SCHEDA = 'prezzi-giochi:scheda';
-const schedaDi = (id) => (id && document.getElementById(id)?.closest('.pannello')?.dataset.scheda) || null;
+// ── VISTE: Lista, Aggiungi, Scopri, Amici, Impostazioni ──────
+// Una pagina sola, una vista per volta: la barra in basso passa dall'una all'altra.
+const VISTE = ['lista', 'aggiungi', 'scopri', 'amici', 'impostazioni'];
+const vistaDi = (id) => (id && document.getElementById(id)?.closest('[data-vista]')?.dataset.vista) || null;
 
-function apriScheda(scheda, { cima = true } = {}) {
-  if (scheda !== 'miei' && scheda !== 'scopri') scheda = 'miei';
-  document.documentElement.dataset.scheda = scheda;
-  for (const b of $$('.scheda-btn')) b.setAttribute('aria-pressed', String(b.dataset.scheda === scheda));
-  for (const u of $$('.sottomenu__links')) u.hidden = u.dataset.scheda !== scheda;
-  localStorage.setItem(SCHEDA, scheda);
+function apriVista(vista, { cima = true } = {}) {
+  if (!VISTE.includes(vista)) vista = 'lista';
+  document.documentElement.dataset.vista = vista;
+  for (const n of $$('main [data-vista]')) n.classList.toggle('fuori-vista', n.dataset.vista !== vista);
+  for (const b of $$('[data-vai]')) {
+    if (b.dataset.vai === vista) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
   if (cima) window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
-function mostraSchede() {
-  document.documentElement.classList.add('con-schede');
-  $('#schede').hidden = false;
-  $('#sottomenu').hidden = false;
-  apriScheda(schedaDi(location.hash.slice(1)) || localStorage.getItem(SCHEDA) || 'miei', { cima: false });
+function mostraViste() {
+  document.documentElement.classList.add('con-viste');
+  $('#barra').hidden = false;
+  for (const n of $$('.nav__icona[data-vai], .sotto-viste')) n.hidden = false;
+  $('#riepilogo').hidden = false;
+  apriVista(vistaDi(location.hash.slice(1)) || 'lista', { cima: false });
 }
 
-// Un link a una parte dell'altra scheda apre prima quella scheda.
+// Un link a una parte di un'altra vista apre prima quella vista.
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[href^="#"]');
   const id = a?.getAttribute('href').slice(1);
-  const scheda = schedaDi(id);
-  if (!scheda || !document.documentElement.dataset.scheda || scheda === document.documentElement.dataset.scheda) return;
+  const vista = vistaDi(id);
+  if (!vista || !document.documentElement.classList.contains('con-viste')) return;
   e.preventDefault();
-  apriScheda(scheda, { cima: false });
+  if (vista !== document.documentElement.dataset.vista) apriVista(vista, { cima: false });
   document.getElementById(id).scrollIntoView();
-  history.replaceState(null, '', '#' + id);
 });
 
 function mostraSenzaLink() {
@@ -96,6 +97,11 @@ function mostraSenzaLink() {
   $('#impostazioni').hidden = true;
   $('#aggiorna').hidden = true;
   $('#contatori').hidden = true;
+  $('#riepilogo').hidden = true;
+  $('#barra').hidden = true;
+  for (const n of $$('.nav__icona[data-vai], .sotto-viste')) n.hidden = true;
+  document.documentElement.classList.remove('con-viste');
+  for (const n of $$('.fuori-vista')) n.classList.remove('fuori-vista');
   $('#ultimo-giro').textContent = 'Serve il link personale della lista';
 }
 
@@ -118,6 +124,14 @@ function riepilogo() {
       : `💸 ${rimb.length} giochi che hai comprato sono scesi di prezzo (${eur.format(tot)} in tutto): puoi ancora chiedere il rimborso e ricomprarli.`;
   }
   $('#n-risparmio').textContent = eur.format(risparmio);
+
+  // Riepilogo corto, in cima alla lista
+  const nCompra = daComprare.filter((x) => x.verdetto?.azione === 'compra').length;
+  const nSconto = daComprare.filter((x) => x.stato !== 'pieno' && x.stato !== 'attesa').length;
+  $('#r-numero').textContent = nCompra || '0';
+  $('#riepilogo').classList.toggle('is-zero', !nCompra);
+  $('#r-sotto').textContent = !g.length ? 'La lista è vuota: aggiungi un gioco dalla sezione Aggiungi, qui sotto.'
+    : `${g.length === 1 ? '1 gioco seguito' : `${g.length} giochi seguiti`}${nSconto ? `, ${nSconto} in offerta` : ''}${risparmio > 0.005 ? `: sconti per ${eur.format(risparmio)} in tutto` : ''}.`;
 
   if (dati.lista?.nome) $('#saluto').textContent = `I giochi di ${dati.lista.nome},`;
   const st = $('#ultimo-giro');
@@ -419,17 +433,106 @@ function card(g) {
     });
   }
 
-  const togli = $('.btn--togli', n);
-  togli.setAttribute('aria-label', `Togli ${g.titolo} dalla lista`);
+  // Togli: in fondo alla scheda, lontano dagli altri pulsanti, e con un secondo tocco di conferma
+  const togli = $('.gioco__azioni .btn--togli', n);
+  togli.classList.add('gioco__togli');
+  togli.textContent = 'Togli dalla lista';
+  $('.gioco__corpo', n).append(togli);
+  let pronto = null;
   togli.addEventListener('click', async () => {
+    if (!pronto) {
+      togli.textContent = 'Tocca ancora per togliere';
+      togli.classList.add('is-pronto');
+      pronto = setTimeout(() => { pronto = null; togli.textContent = 'Togli dalla lista'; togli.classList.remove('is-pronto'); }, 4000);
+      return;
+    }
+    clearTimeout(pronto);
     try {
       dati = await api(`/api/giochi/${g.id}`, { method: 'DELETE' });
       avviso(`${g.titolo} tolto dalla lista`);
+      chiudiDettaglio();
       disegna();
       $('#titolo-lista').focus();
     } catch (err) { avviso(err.message, true); }
   });
   return n;
+}
+
+// ── RIGA CORTA DELLA LISTA: tocca per aprire il dettaglio ────
+function prezzoMigliore(g) {
+  const ng = g.negozio, cs = g.cheapshark || {}, b = cs.migliore;
+  if (g.piattaforma === 'switch') return ng ? { prezzo: eur.format(ng.prezzo), sconto: ng.sconto, negozio: null, fine: ng.fine } : null;
+  if (b && cs.valuta === 'EUR' && (!ng || b.prezzo < ng.prezzo)) return { prezzo: eur.format(b.prezzo), sconto: b.sconto, negozio: b.negozio };
+  if (ng) return { prezzo: eur.format(ng.prezzo), sconto: ng.sconto, negozio: 'Steam' };
+  if (b) return { prezzo: dollari(b.prezzo), sconto: b.sconto, negozio: b.negozio };
+  return null;
+}
+
+function rigaLista(g) {
+  const sw = g.piattaforma === 'switch';
+  const sistema = sw ? (g.sistema === 'Nintendo Switch 2' ? 'Switch 2' : 'Switch') : 'PC';
+  const pm = prezzoMigliore(g);
+  const fine = pm?.fine ? ` fino al ${new Date(pm.fine).toLocaleDateString('it-IT', { day: 'numeric', month: 'numeric' })}` : '';
+  const meta = [sistema, pm ? (pm.sconto > 0 ? `−${pm.sconto}%${fine}` : 'prezzo pieno') : null, pm?.negozio].filter(Boolean).join(' · ');
+  const az = g.verdetto?.azione;
+  const b = el('button', { type: 'button', class: 'riga-gioco' + (g.comprato ? ' is-comprato' : ''), 'data-id': g.id },
+    g.immagine ? el('img', { class: 'riga-gioco__img', src: g.immagine, alt: '', loading: 'lazy', decoding: 'async', width: '92', height: '43' })
+      : el('span', { class: 'riga-gioco__img riga-gioco__img--vuota' }),
+    el('span', { class: 'riga-gioco__testo' },
+      el('span', { class: 'riga-gioco__titolo', text: (g.priorita ? '★ ' : '') + g.titolo }),
+      el('span', { class: 'riga-gioco__meta', text: meta })),
+    el('span', { class: 'riga-gioco__destra' },
+      el('span', { class: 'riga-gioco__prezzo', text: pm ? pm.prezzo : '—' }),
+      az ? el('span', { class: 'riga-gioco__verdetto', 'data-azione': az, text: NOMI_AZIONE[az] || az }) : null));
+  b.setAttribute('aria-label', `${g.titolo}, ${sistema}, ${pm ? pm.prezzo : 'prezzo non disponibile'}${az ? ', ' + (NOMI_AZIONE[az] || az) : ''}: apri il dettaglio`);
+  b.addEventListener('click', () => apriDettaglio(g.id, b));
+  return b;
+}
+
+// ── DETTAGLIO: la scheda intera del gioco, a tutto schermo ───
+let aperto = null;       // id del gioco aperto
+let daRiga = null;       // id della riga da cui si è aperto, per tornarci col focus
+
+function apriDettaglio(id, origine) {
+  const g = dati.giochi.find((x) => x.id === id);
+  const d = $('#dettaglio');
+  if (!g) return;
+  aperto = id;
+  daRiga = origine?.dataset.id ?? null;
+  $('#dettaglio-corpo').replaceChildren(card(g));
+  d.setAttribute('aria-label', g.titolo);
+  if (!d.open) {
+    d.showModal();
+    // Il tasto «indietro» del telefono chiude il dettaglio invece di uscire dall'app
+    if (!history.state?.dettaglio) history.pushState({ dettaglio: true }, '');
+  }
+  d.scrollTop = 0;
+  $('#dettaglio-chiudi').focus();
+}
+
+function chiudiDettaglio() {
+  if (history.state?.dettaglio) { history.back(); return; }   // il popstate chiude il dialogo
+  chiudiDialogo();
+}
+
+function chiudiDialogo() {
+  const d = $('#dettaglio');
+  if (!d.open) return;
+  d.close();
+  aperto = null;
+  $('#dettaglio-corpo').replaceChildren();
+  if (daRiga != null) $(`.riga-gioco[data-id="${CSS.escape(String(daRiga))}"]`)?.focus();
+  daRiga = null;
+}
+
+// Dopo una modifica nel dettaglio la lista si ridisegna: si rifà anche la scheda aperta
+function aggiornaDettaglio() {
+  if (aperto == null || !$('#dettaglio').open) return;
+  const g = dati.giochi.find((x) => x.id === aperto);
+  if (!g) { chiudiDettaglio(); return; }
+  const d = $('#dettaglio'), su = d.scrollTop;
+  $('#dettaglio-corpo').replaceChildren(card(g));
+  d.scrollTop = su;
 }
 
 const sconto = (g) => Math.max(g.negozio?.sconto || 0, g.cheapshark?.migliore?.sconto || 0);
@@ -445,23 +548,32 @@ function ordina(a, b) {
     || (ORDINE_STATO[a.stato] ?? 9) - (ORDINE_STATO[b.stato] ?? 9) || sconto(b) - sconto(a);
 }
 
+function passaFiltro(g, f) {
+  return f === 'tutti'
+    || (f === 'compra' && g.verdetto?.azione === 'compra')
+    || (f === 'comprati' && !!g.comprato)
+    || (f === 'pc' && g.piattaforma !== 'switch')
+    || (f === 'switch' && g.piattaforma === 'switch')
+    || (f === 'italiano' && ['audio', 'testi', 'si'].includes(g.lingua))
+    || (f === 'minimo' && ['minimo', 'visto', 'vicino'].includes(g.stato))
+    || (f === 'sconto' && g.stato !== 'pieno' && g.stato !== 'attesa')
+    || (f === 'pieno' && g.stato === 'pieno');
+}
+
 function disegna() {
   if (dati?.lista && !senzaRete) { try { localStorage.setItem(ULTIMI, JSON.stringify({ lista: token(), quando: Date.now(), dati })); } catch { /* pazienza */ } }
   riepilogo();
   const griglia = $('#griglia');
   const tutti = dati.giochi;
-  const piatt = $('#piattaforma').value;
-  const visibili = tutti
-    .filter((g) => piatt === 'tutte' || g.piattaforma === piatt)
-    .filter((g) => filtro === 'tutti'
-      || (filtro === 'compra' && g.verdetto?.azione === 'compra')
-      || (filtro === 'comprati' && g.comprato)
-      || (filtro === 'italiano' && ['audio', 'testi', 'si'].includes(g.lingua))
-      || (filtro === 'minimo' && ['minimo', 'visto', 'vicino'].includes(g.stato))
-      || (filtro === 'sconto' && g.stato !== 'pieno' && g.stato !== 'attesa')
-      || (filtro === 'pieno' && g.stato === 'pieno'))
-    .sort(ordina);
-  griglia.replaceChildren(...visibili.map(card));
+  const visibili = tutti.filter((g) => passaFiltro(g, filtro)).sort(ordina);
+  // Quanti giochi per filtro, scritti sul filtro stesso
+  for (const f of $$('.filtro')) {
+    f.dataset.nome ??= f.textContent;
+    const n = tutti.filter((g) => passaFiltro(g, f.dataset.filtro)).length;
+    f.textContent = n ? `${f.dataset.nome} · ${n}` : f.dataset.nome;
+  }
+  griglia.replaceChildren(...visibili.map(rigaLista));
+  aggiornaDettaglio();
   disegnaRegali();
   disegnaAmici();
   disegnaInviti();
@@ -469,7 +581,7 @@ function disegna() {
   if (!tutti.length) {
     griglia.append(el('div', { class: 'vuoto' },
       el('strong', { text: 'La lista è vuota' }),
-      'Cerca un gioco qui sopra, per PC o per Switch, e aggiungilo: da quel momento il prezzo si controlla due volte al giorno.'));
+      'Tocca Aggiungi qui sotto, cerca un gioco per PC o per Switch e seguilo: da quel momento il prezzo si controlla due volte al giorno.'));
   } else if (!visibili.length) {
     griglia.append(el('div', { class: 'vuoto', text: 'Nessun gioco con questo filtro, per ora.' }));
   }
@@ -981,7 +1093,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (location.hash.startsWith('#invito=')) return apriInvito(location.hash.slice(8));
   if (!token()) return mostraSenzaLink();
 
-  for (const b of $$('.scheda-btn')) b.addEventListener('click', () => apriScheda(b.dataset.scheda));
+  for (const b of $$('[data-vai]')) b.addEventListener('click', () => {
+    apriVista(b.dataset.vai);
+    if (b.dataset.vai === 'aggiungi') $('#cerca-q').focus({ preventScroll: true });
+  });
+  const dlg = $('#dettaglio');
+  $('#dettaglio-chiudi').addEventListener('click', chiudiDettaglio);
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); chiudiDettaglio(); });   // tasto Esc
+  addEventListener('popstate', () => { if (dlg.open) chiudiDialogo(); });
   $('#cerca').addEventListener('submit', cerca);
   $$('input[name="piattaforma"]').forEach((r) => r.addEventListener('change', () => {
     $('#cerca-q').placeholder = r.value === 'switch' ? 'es. Mario Kart World' : 'es. Hollow Knight Silksong';
@@ -998,7 +1117,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     const oss = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { oss.disconnect(); caricaClassifica(); } }, { rootMargin: '800px' });
     oss.observe($('#classifica'));
   } else caricaClassifica();
-  $('#piattaforma').addEventListener('change', disegna);
   $$('.filtro').forEach((f) => f.addEventListener('click', () => {
     filtro = f.dataset.filtro;
     $$('.filtro').forEach((x) => x.setAttribute('aria-pressed', String(x === f)));
@@ -1094,7 +1212,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     $('#area-scopri').hidden = false;
     $('#impostazioni').hidden = false;
     $('#aggiorna').hidden = false;
-    mostraSchede();
+    mostraViste();
     disegna();
   } catch (err) {
     if (!$('#senza-link').hidden) return;
@@ -1105,7 +1223,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       dati = ultimi.dati;
       $('#area-lista').hidden = false;
       $('#area-scopri').hidden = false;
-      mostraSchede();
+      mostraViste();
       disegna();
       $('#ultimo-giro').textContent = `Senza connessione: dati salvati il ${oraBreve(new Date(ultimi.quando).toISOString().slice(0, 16))}. I pulsanti funzionano quando torna la rete.`;
       $('#ultimo-giro').classList.add('is-vecchio');

@@ -16,6 +16,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Prezzi giochi" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/stile.css" />
   <script src="/app.js" defer></script>
@@ -27,41 +28,61 @@
     <nav class="nav" aria-label="Navigazione principale">
       <div class="nav__inner">
         <a class="nav__logo" href="#cima">Prezzi giochi</a>
-        <div class="schede" id="schede" role="group" aria-label="Sezioni" hidden>
-          <button type="button" class="scheda-btn" data-scheda="miei" aria-pressed="true">La mia lista</button>
-          <button type="button" class="scheda-btn" data-scheda="scopri" aria-pressed="false">Scopri</button>
-        </div>
-        <button class="btn btn--primary nav__aggiorna" id="aggiorna" type="button" hidden>
+        <button class="nav__icona" id="aggiorna" type="button" aria-label="Aggiorna i prezzi adesso" title="Aggiorna i prezzi adesso" hidden>
           <svg class="icona" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 2.4v3.8H9.8M2.4 13.6V9.8h3.8M12.9 6.1A5.2 5.2 0 0 0 3.6 4.3L2.4 5.6m11.2 4.8-1.2 1.3a5.2 5.2 0 0 1-9.3-1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg>
-          <span>Aggiorna<span class="nav__lungo"> prezzi</span></span>
         </button>
-      </div>
-      <div class="sottomenu" id="sottomenu" hidden>
-        <ul class="sottomenu__links" data-scheda="miei" aria-label="La mia lista">
-          <li><a href="#aggiungi">Cerca</a></li>
-          <li><a href="#lista">Lista</a></li>
-          <li><a href="#piano">Piano</a></li>
-          <li><a href="#amici">Amici</a></li>
-          <li><a href="#impostazioni">Impostazioni</a></li>
-        </ul>
-        <ul class="sottomenu__links" data-scheda="scopri" aria-label="Scopri" hidden>
-          <li><a href="#classifica">Classifica</a></li>
-          <li><a href="#gratis">Gratis</a></li>
-          <li><a href="#come">Come funziona</a></li>
-        </ul>
+        <button class="nav__icona" type="button" data-vai="impostazioni" aria-label="Impostazioni" title="Impostazioni" hidden>
+          <svg class="icona" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
       </div>
     </nav>
   </header>
+
+  <!-- Barra delle sezioni, in basso: si raggiunge col pollice -->
+  <nav class="barra" id="barra" aria-label="Sezioni" hidden>
+    <button type="button" class="barra__voce" data-vai="lista">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+      <span>Lista</span>
+    </button>
+    <button type="button" class="barra__voce" data-vai="aggiungi">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span>Aggiungi</span>
+    </button>
+    <button type="button" class="barra__voce" data-vai="scopri">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6-4.5-4.1 6-.7z"/></svg>
+      <span>Scopri</span>
+    </button>
+    <button type="button" class="barra__voce" data-vai="amici">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14.5c2.4 0 4 1.5 4.5 4.5"/></svg>
+      <span>Amici</span>
+    </button>
+  </nav>
+
+  <!-- Dettaglio di un gioco: si apre toccando una riga della lista -->
+  <dialog class="dettaglio" id="dettaglio" aria-label="Dettaglio del gioco">
+    <div class="dettaglio__barra">
+      <button type="button" class="nav__icona" id="dettaglio-chiudi" aria-label="Torna alla lista">
+        <svg class="icona" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <span class="dettaglio__torna" aria-hidden="true">La mia lista</span>
+    </div>
+    <div class="dettaglio__corpo" id="dettaglio-corpo"></div>
+  </dialog>
 
   <main id="contenuto" tabindex="-1">
     <!-- ═══ SCHEDA «LA MIA LISTA» ═════════════════════════════ -->
     <div class="pannello" id="pannello-miei" data-scheda="miei">
     <!-- ── PRIMA SCHERMATA ─────────────────────────────────── -->
-    <section class="hero" id="cima" aria-labelledby="titolo">
+    <section class="hero" id="cima" data-vista="lista" aria-labelledby="titolo">
       <div class="container">
         <p class="hero__status" id="ultimo-giro" role="status">Carico la lista…</p>
         <h1 class="hero__title" id="titolo"><span id="saluto">I giochi che aspetto,</span> <em>al prezzo giusto.</em></h1>
         <p class="hero__subtitle">Prezzi <strong>Steam</strong> e <strong>Nintendo eShop</strong> in euro, la migliore offerta fra i negozi ufficiali e il <strong>minimo storico</strong>. Controllo due volte al giorno, da solo, e ti dico se <strong>comprare o aspettare</strong>.</p>
+        <!-- Con la lista aperta: solo il riepilogo che serve -->
+        <div class="riepilogo" id="riepilogo" hidden>
+          <p class="riepilogo__grande"><strong id="r-numero">–</strong> <span id="r-testo">da comprare ora</span></p>
+          <p class="riepilogo__sotto" id="r-sotto"></p>
+        </div>
         <p class="banner-saldi" id="banner-saldi" hidden></p>
         <div class="banner-rimborso" id="banner-rimborso" role="status" hidden>
           <p id="banner-rimborso-testo"></p>
@@ -126,7 +147,7 @@
       <hr class="divider" />
 
       <!-- ── AGGIUNGI ──────────────────────────────────────── -->
-      <section class="sezione" id="aggiungi" aria-labelledby="titolo-aggiungi">
+      <section class="sezione" id="aggiungi" data-vista="aggiungi" aria-labelledby="titolo-aggiungi">
         <div class="container">
           <span class="label">Aggiungi</span>
           <h2 class="sezione__titolo" id="titolo-aggiungi">Cerca un gioco</h2>
@@ -151,7 +172,7 @@
       <hr class="divider" />
 
       <!-- ── LISTA ─────────────────────────────────────────── -->
-      <section class="sezione" id="lista" aria-labelledby="titolo-lista">
+      <section class="sezione" id="lista" data-vista="lista" aria-labelledby="titolo-lista">
         <div class="container">
           <span class="label">Lista</span>
           <div class="lista__testa">
@@ -160,20 +181,14 @@
               <div class="filtri" role="group" aria-label="Mostra">
                 <button type="button" class="filtro" data-filtro="tutti" aria-pressed="true">Tutti</button>
                 <button type="button" class="filtro" data-filtro="compra" aria-pressed="false">Compra ora</button>
-                <button type="button" class="filtro" data-filtro="minimo" aria-pressed="false">Al minimo</button>
                 <button type="button" class="filtro" data-filtro="sconto" aria-pressed="false">In offerta</button>
-                <button type="button" class="filtro" data-filtro="pieno" aria-pressed="false">Prezzo pieno</button>
+                <button type="button" class="filtro" data-filtro="minimo" aria-pressed="false">Al minimo</button>
+                <button type="button" class="filtro" data-filtro="pc" aria-pressed="false">PC</button>
+                <button type="button" class="filtro" data-filtro="switch" aria-pressed="false">Switch</button>
                 <button type="button" class="filtro" data-filtro="italiano" aria-pressed="false">In italiano</button>
+                <button type="button" class="filtro" data-filtro="pieno" aria-pressed="false">Prezzo pieno</button>
                 <button type="button" class="filtro" data-filtro="comprati" aria-pressed="false">Comprati</button>
               </div>
-              <label class="ordina">
-                <span>Piattaforma</span>
-                <select id="piattaforma">
-                  <option value="tutte">tutte</option>
-                  <option value="steam">PC · Steam</option>
-                  <option value="switch">Nintendo Switch</option>
-                </select>
-              </label>
               <label class="ordina">
                 <span>Ordina</span>
                 <select id="ordina">
@@ -195,7 +210,7 @@
       <hr class="divider" />
 
       <!-- ── PIANO ACQUISTI ───────────────────────────────── -->
-      <section class="sezione" id="piano" aria-labelledby="titolo-piano">
+      <section class="sezione" id="piano" data-vista="lista" aria-labelledby="titolo-piano">
         <div class="container">
           <span class="label">Piano</span>
           <h2 class="sezione__titolo" id="titolo-piano">Quando comprare cosa</h2>
@@ -217,7 +232,7 @@
       <hr class="divider" />
 
       <!-- ── AMICI: RADAR CO-OP ────────────────────────────── -->
-      <section class="sezione" id="amici" aria-labelledby="titolo-amici">
+      <section class="sezione" id="amici" data-vista="amici" aria-labelledby="titolo-amici">
         <div class="container">
           <span class="label">Amici</span>
           <h2 class="sezione__titolo" id="titolo-amici" tabindex="-1">Radar co-op</h2>
@@ -270,7 +285,7 @@
       <hr class="divider" />
 
       <!-- ── IMPOSTAZIONI ──────────────────────────────────── -->
-      <section class="sezione" id="impostazioni" hidden aria-labelledby="titolo-impostazioni">
+      <section class="sezione" id="impostazioni" data-vista="impostazioni" hidden aria-labelledby="titolo-impostazioni">
         <div class="container">
           <span class="label">Impostazioni</span>
           <h2 class="sezione__titolo" id="titolo-impostazioni">Il mio link e gli avvisi</h2>
@@ -293,9 +308,14 @@
 
     <!-- ═══ SCHEDA «SCOPRI» ═══════════════════════════════════ -->
     <div class="pannello" id="pannello-scopri" data-scheda="scopri">
+    <nav class="sotto-viste" data-vista="scopri" aria-label="Scopri" hidden>
+      <a href="#classifica">Classifica</a>
+      <a href="#gratis">Gratis</a>
+      <a href="#come">Come funziona</a>
+    </nav>
     <div id="area-scopri" hidden>
       <!-- ── CLASSIFICA VOTO / PREZZO ──────────────────────── -->
-      <section class="sezione" id="classifica" aria-labelledby="titolo-classifica">
+      <section class="sezione" id="classifica" data-vista="scopri" aria-labelledby="titolo-classifica">
         <div class="container">
           <span class="label">Classifica</span>
           <h2 class="sezione__titolo" id="titolo-classifica" tabindex="-1">Più voto per ogni euro</h2>
@@ -321,7 +341,7 @@
       <hr class="divider" />
 
       <!-- ── GIOCHI REGALATI ──────────────────────────────── -->
-      <section class="sezione" id="gratis" aria-labelledby="titolo-gratis">
+      <section class="sezione" id="gratis" data-vista="scopri" aria-labelledby="titolo-gratis">
         <div class="container">
           <span class="label">Gratis</span>
           <h2 class="sezione__titolo" id="titolo-gratis" tabindex="-1">Giochi regalati adesso</h2>
@@ -340,7 +360,7 @@
     </div>
 
     <!-- ── COME FUNZIONA ───────────────────────────────────── -->
-    <section class="sezione" id="come" aria-labelledby="titolo-come">
+    <section class="sezione" id="come" data-vista="scopri" aria-labelledby="titolo-come">
       <div class="container">
         <span class="label">Come funziona</span>
         <h2 class="sezione__titolo" id="titolo-come">Da dove vengono i numeri</h2>
