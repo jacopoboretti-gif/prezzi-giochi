@@ -128,6 +128,21 @@ App sul telefono: la pagina è un'app web installabile (`manifest.webmanifest`, 
 «Aggiungi alla schermata Home», poi nell'app si incolla il link personale (le app aggiunte alla
 Home su iPhone non vedono ciò che ricorda Safari). Senza rete si apre con gli ultimi dati visti.
 
+App Android (APK da installare a mano, niente Play Store): `android/` è una Trusted Web Activity
+([android-browser-helper](https://github.com/GoogleChrome/android-browser-helper)). Apre la pagina
+online a schermo intero dentro Chrome: un deploy aggiorna anche l'app, e la lista resta nei dati di
+Chrome. Il link personale aperto da Telegram apre direttamente l'app. La barra dell'indirizzo sparisce
+solo se `public/.well-known/assetlinks.json` contiene l'impronta SHA-256 della chiave di firma.
+La chiave sta fuori dal repo, in `~/.config/prezzi-giochi-android/` (`firma.jks` + `firma.properties`):
+senza quella chiave un'APK nuova non si installa sopra la vecchia (si disinstalla e si reinstalla,
+la lista non si perde perché sta in Chrome). Per ricostruirla servono JDK 17 e Android SDK 36:
+
+```bash
+cd android
+JAVA_HOME=~/.local/share/android-build/jdk-17 ANDROID_HOME=~/Android/Sdk ./gradlew assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
 Giochi regalati: la sezione «Gratis» elenca i giochi interi regalati adesso per PC e Switch.
 Epic Games Store dalla sua fonte ufficiale (anche quelli della settimana dopo), gli altri negozi
 da [GamerPower](https://www.gamerpower.com/) (API gratuita, chiede un link a GamerPower.com:

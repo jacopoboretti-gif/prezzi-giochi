@@ -1,0 +1,45 @@
+plugins { id 'com.android.application' }
+
+// La chiave di firma sta fuori dal repo (pubblico): ~/.config/prezzi-giochi-android/
+def firmaFile = new File(System.getProperty('user.home'), '.config/prezzi-giochi-android/firma.properties')
+def firma = new Properties()
+if (firmaFile.exists()) firmaFile.withInputStream { firma.load(it) }
+
+// L'indirizzo del Worker non sta nel repo (pubblico): si legge da ../.indirizzo, fuori da git
+def indirizzo = new File(rootDir, '../.indirizzo').text.trim().replaceAll('/+$', '')
+def host = indirizzo.replaceFirst('^https?://', '').replaceAll('/.*$', '')
+
+android {
+    namespace 'it.jacopoboretti.prezzigiochi'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'it.jacopoboretti.prezzigiochi'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+        manifestPlaceholders = [host: host, url: indirizzo + '/']
+        resValue 'string', 'asset_statements',
+            '[{\\"relation\\": [\\"delegate_permission/common.handle_all_urls\\"], \\"target\\": {\\"namespace\\": \\"web\\", \\"site\\": \\"' + indirizzo + '\\"}}]'
+    }
+    signingConfigs {
+        release {
+            if (firmaFile.exists()) {
+                storeFile file(firma['storeFile'])
+                storePassword firma['password']
+                keyAlias firma['alias']
+                keyPassword firma['password']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    buildFeatures { resValues true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0' }

@@ -964,6 +964,12 @@ async function aggiornaTutto() {
 
 document.addEventListener('DOMContentLoaded', async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // Un link personale o d'invito aperto mentre la pagina è già aperta (l'app Android riusa la
+  // scheda) cambia solo il frammento, senza ricaricare: si ricarica per leggerlo.
+  addEventListener('hashchange', () => {
+    const h = location.hash.slice(1);
+    if (h.startsWith('invito=') || /^[A-Za-z0-9_-]{30,80}$/.test(h)) location.reload();
+  });
   $('#incolla-link').addEventListener('submit', (e) => {
     e.preventDefault();
     const v = $('#incolla-link-campo').value.trim();
