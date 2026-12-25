@@ -77,7 +77,7 @@ src/calendario.js       date dei saldi Steam (da aggiornare quando Valve ne annu
 src/rimborso.js         guardiano del rimborso
 src/stima.js            minimi passati per stagione di saldi e stima
 src/piano.js            piano acquisti col budget
-src/regali.js           giochi regalati (Epic Games Store + GamerPower)
+src/regali.js           giochi regalati (Epic Games Store + GamerPower + Amazon Prime da LootScraper)
 src/classifica.js       classifica voto/prezzo e voti Metacritic dei giochi seguiti
 src/extra.js            italiano, abbonamenti e bundle dei giochi seguiti (quando si apre la pagina)
 migrations/             schema del database D1
@@ -146,7 +146,10 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 Giochi regalati: la sezione «Gratis» elenca i giochi interi regalati adesso per PC e Switch.
 Epic Games Store dalla sua fonte ufficiale (anche quelli della settimana dopo), gli altri negozi
 da [GamerPower](https://www.gamerpower.com/) (API gratuita, chiede un link a GamerPower.com:
-è nel piè di pagina). Nessuna chiave. Se un gioco della lista è regalato, la card dice «Gratis»
+è nel piè di pagina). I giochi PC regalati agli abbonati Amazon Prime (riscatto su Epic, GOG o
+Amazon Games) dal feed pubblico di [LootScraper](https://github.com/eikowagenknecht/lootscraper)
+(MIT, link nel piè di pagina), perché Amazon non pubblica un elenco suo: la card dice «Serve Prime»,
+e la scadenza è solo il giorno, come la scrive Amazon («Ends Jan 8»). Nessuna chiave. Se un gioco della lista è regalato, la card dice «Gratis»
 e il gioco esce dal piano acquisti; con gli avvisi attivi arriva un messaggio Telegram per ogni
 regalo nuovo (al massimo 6 per messaggio, prima quelli della lista).
 
@@ -170,6 +173,9 @@ In locale: `npm run db:locale`, `npm run nuova-lista -- "Prova" --locale`, `npm 
 - Classifica solo PC: per Switch non c'è una fonte gratuita con voto e prezzo insieme. Il voto nelle
   card arriva al successivo aggiornamento della classifica; per Switch è quello della versione PC e
   manca per i giochi senza gemello Steam.
+- I regali Amazon Prime dipendono da LootScraper, un progetto di una persona: se il feed si ferma,
+  spariscono dalla sezione «Gratis» e il resto funziona. La data di fine può sbagliare di un giorno
+  (lo dice LootScraper stesso: Amazon mostra solo «Ends in x days»).
 - GitHub sospende le azioni programmate dopo 60 giorni senza attività nel repository: in quel caso
   si riattivano dalla scheda Actions.
 - Carattere: JetBrains Mono, licenza SIL Open Font License 1.1.

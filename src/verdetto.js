@@ -133,12 +133,19 @@ export function verdetto(g, saldi) {
   // Regalato adesso da qualche negozio: niente da comprare.
   if (g.regalo) {
     const r = g.regalo;
-    const altroNegozio = g.piattaforma === 'steam' && r.negozio !== 'Steam' ? ` È la versione ${r.negozio}, non quella Steam.` : '';
+    const prime = r.negozio === 'Amazon Prime';
+    const versione = prime ? r.riscatto : r.negozio;
+    const altroNegozio = g.piattaforma === 'steam' && versione && versione !== 'Steam' ? ` È la versione ${versione}, non quella Steam.` : '';
     const ore = r.fine ? (Date.parse(r.fine) - Date.now()) / 36e5 : null;
     // L'ora esatta solo quando la fonte la dà con il fuso (Epic); GamerPower indica solo il giorno.
     const alle = ore != null && ore < 48 && r.fine.endsWith('Z') ? ` alle ${new Date(r.fine).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' })}` : '';
+    const finoAl = r.fine ? ` fino ${conArt('al', data(r.fine))}${alle}` : '';
+    if (prime) {   // Amazon: gratis solo con l'abbonamento Prime, il codice va su Epic, GOG o l'app Amazon Games
+      return { azione: 'gratis', breve: ore != null && ore < 48 ? 'Gratis con Prime, ancora per poco' : 'Gratis con Prime',
+        motivo: `Con Amazon Prime è gratis${finoAl}${r.riscatto ? `: si riscatta su ${r.riscatto}` : ''} e resta tuo per sempre. Serve l'abbonamento Prime.${altroNegozio}${r.preso ? ' L\'hai già preso.' : ''}` };
+    }
     return { azione: 'gratis', breve: ore != null && ore < 48 ? 'Gratis, ancora per poco' : 'Gratis adesso',
-      motivo: `${r.negozio} lo regala${r.fine ? ` fino ${conArt('al', data(r.fine))}${alle}` : ''}: lo prendi e resta tuo per sempre.${altroNegozio}${r.preso ? ' L\'hai già preso.' : ''}` };
+      motivo: `${r.negozio} lo regala${finoAl}: lo prendi e resta tuo per sempre.${altroNegozio}${r.preso ? ' L\'hai già preso.' : ''}` };
   }
   if (g.stato === 'attesa') return { azione: 'valuta', breve: 'Prezzi in arrivo', motivo: 'Il primo controllo è in corso.' };
   const v = g.piattaforma === 'switch' ? nintendo(g) : pc(g, saldi);

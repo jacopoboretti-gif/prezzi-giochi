@@ -11,6 +11,7 @@
 //   Nintendo Europa   searching.nintendo-europe.com  ricerca, schede e numero di giocatori
 //   Epic Games Store  giochi gratis della settimana e in arrivo (fonte ufficiale)
 //   GamerPower        gamerpower.com/api  giochi regalati negli altri negozi (chiede un link a GamerPower.com)
+//   LootScraper       feed.eikowagenknecht.com  giochi PC regalati con Amazon Prime (Amazon non ha un elenco pubblico)
 // Lo storico in euro lo costruisce il Worker stesso, un punto al giorno.
 //
 // Accesso: ogni lista ha un link segreto (…/#<token>). La pagina manda il token
@@ -30,7 +31,7 @@ import { verdetto } from './verdetto.js';
 import { guardia, rigaAvvisoRimborso } from './rimborso.js';
 import { minimiPerStagione, stimaSaldo } from './stima.js';
 import { piano } from './piano.js';
-import { minore, normalizza, tuttiRegali } from './regali.js';
+import { minore, normalizza, riscatto, tuttiRegali } from './regali.js';
 import { aggiornaCategoria, daRifare, leggiCategorie } from './classifica.js';
 import { arricchisci } from './extra.js';
 
@@ -486,7 +487,7 @@ async function statoLista(env, l) {
   const viste = giochi.map((g) => {
     const v = vistaGioco(g, minimi, storico);
     const r = !g.comprato_il && regaloPer(g, perTitolo);
-    v.regalo = r ? { id: r.id, negozio: r.negozio, fine: r.fine, link: r.link, preso: giaPresi.has(r.id) } : null;
+    v.regalo = r ? { id: r.id, negozio: r.negozio, fine: r.fine, link: r.link, preso: giaPresi.has(r.id), riscatto: r.fonte === 'amazon' ? riscatto(r.link) : null } : null;
     v.amici = nomiAmici.get(g.id) || [];
     v.amici_hanno = nomiHanno.get(g.id) || [];
     v.stima = v.piattaforma === 'steam' ? stimaSaldo(v.stagioni, prossimoSaldo) : null;
@@ -691,7 +692,7 @@ async function api(request, env, url, ctx) {
     return json(await statoLista(env, l));
   }
 
-  const mr = percorso.match(/^\/api\/regali\/((?:epic|gp)-[A-Za-z0-9_-]{1,64})$/);
+  const mr = percorso.match(/^\/api\/regali\/((?:epic|gp|amz)-[A-Za-z0-9_-]{1,64})$/);
   if (mr && metodo === 'PATCH') {
     const d = await corpo(request);
     if (!d || !('preso' in d)) return errore(400, 'richiesta non valida');

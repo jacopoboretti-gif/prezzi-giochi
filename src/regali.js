@@ -1,15 +1,17 @@
-// Giochi regalati: Epic Games Store (fonte ufficiale, anche quelli in arrivo) e GamerPower
-// (gamerpower.com/api: gratis, chiede un link a GamerPower.com). Solo giochi interi, per PC o Switch.
-import { scarica } from './fonti.js';
+// Giochi regalati: Epic Games Store (fonte ufficiale, anche quelli in arrivo), GamerPower
+// (gamerpower.com/api: gratis, chiede un link a GamerPower.com) e i giochi PC di Amazon Prime da LootScraper
+// (github.com/eikowagenknecht/lootscraper, MIT: Amazon non pubblica un elenco suo). Solo giochi interi, per PC o Switch.
+import { scarica, UA } from './fonti.js';
 
 const EPIC = 'https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=it&country=IT&allowCountries=IT';
 const GAMERPOWER = 'https://www.gamerpower.com/api/giveaways?type=game&sort-by=value';
+const AMAZON = 'https://feed.eikowagenknecht.com/lootscraper_amazon_game.xml';
 const NEGOZI = {
   'epic games': 'Epic Games Store', 'epic games store': 'Epic Games Store', steam: 'Steam', gog: 'GOG',
   itchio: 'itch.io', 'itch.io': 'itch.io', indiegala: 'IndieGala', stove: 'Stove', ubisoft: 'Ubisoft Connect',
-  'prime gaming': 'Prime Gaming', 'amazon prime': 'Prime Gaming', 'ea app': 'EA app', 'battle.net': 'Battle.net',
+  'prime gaming': 'Amazon Prime', 'amazon prime': 'Amazon Prime', 'amazon luna': 'Amazon Prime', 'ea app': 'EA app', 'battle.net': 'Battle.net',
 };
-const NEGOZI_PRINCIPALI = new Set(['Epic Games Store', 'Steam', 'GOG', 'Prime Gaming', 'Ubisoft Connect', 'EA app']);
+const NEGOZI_PRINCIPALI = new Set(['Epic Games Store', 'Steam', 'GOG', 'Amazon Prime', 'Ubisoft Connect', 'EA app']);
 
 /** Titolo confrontabile: senza accenti, simboli ed edizioni ("Deluxe Edition", "GOTY"…). */
 export function normalizza(t) {
@@ -71,19 +73,73 @@ export async function regaliGamerPower() {
     });
 }
 
-/** Tutti i regali, senza doppioni (Epic ufficiale vince su GamerPower). Una fonte giù non ferma l'altra. */
+// Amazon Prime: il link di riscatto finisce col negozio dove va il codice (…/claims/unrailed-epic/dp/…).
+const RISCATTO = { epic: 'Epic Games Store', gog: 'GOG', aga: 'Amazon Games' };
+/** Dove si riscatta un regalo di Amazon Prime, se il link lo dice. */
+export function riscatto(link) {
+  const m = String(link || '').match(/\/claims\/[^/?#]*-([a-z]+)\/dp\//);
+  return (m && RISCATTO[m[1]]) || null;
+}
+
+const ENTITA = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const testo = (s) => String(s || '').replace(/<[^>]+>/g, '')
+  .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (t, e) => (e[0] === '#' ? String.fromCodePoint(parseInt(e.slice(1).replace(/^x/i, ''), /^#x/i.test(e) ? 16 : 10)) : ENTITA[e.toLowerCase()] ?? t))
+  .replace(/\s+/g, ' ').trim();
+
+export async function regaliAmazon() {
+  let xml, ultimo;
+  for (let i = 0; i < 2 && xml == null; i++) {
+    try {
+      const r = await fetch(AMAZON, { headers: { 'User-Agent': UA, Accept: 'application/atom+xml, application/xml' } });
+      if (r.ok) xml = await r.text(); else ultimo = new Error(`LootScraper ${r.status}`);
+    } catch (e) { ultimo = e; }
+  }
+  if (xml == null) throw ultimo;
+  if (!/<feed[\s>]/.test(xml)) throw new Error('LootScraper: risposta inattesa');
+  const oggi = new Date().toISOString().slice(0, 10);
+  const fuori = [];
+  for (const [, e] of xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)) {
+    if (!/term="type:GAME"/.test(e) || !/term="platform:PC"/.test(e)) continue;
+    const titolo = testo(e.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1]).replace(/^Amazon Prime \([^)]*\)\s*-\s*/, '');
+    const link = testo(e.match(/<link[^>]*href="([^"]+)"/)?.[1]);   // il link della voce (nel testo ci sono solo <a>)
+    if (!titolo || !/^https:\/\/(luna|gaming)\.amazon\./.test(link)) continue;
+    // Amazon dice solo il giorno ("Ends Jan 8") e LootScraper lo scrive come mezzanotte UTC: vale tutto quel giorno.
+    // 21:59 senza fuso: la stessa data sia nella pagina (ora italiana) sia nel Worker (UTC); poi il regalo si toglie.
+    const giorno = e.match(/Offer valid to:<\/b>\s*(\d{4}-\d\d-\d\d)/)?.[1];
+    if (giorno && giorno < oggi) continue;
+    const prezzo = e.match(/Recommended price \(Steam\):<\/b>\s*([\d.]+)\s*EUR/)?.[1];
+    const dove = riscatto(link);
+    const id = link.match(/amzn1\.pg\.item\.([0-9a-f-]{36})/)?.[1] || `ls${e.match(/<id>[^<]*\/(\d+)<\/id>/)?.[1] || ''}`;
+    if (id === 'ls') continue;
+    fuori.push({
+      id: `amz-${id}`, fonte: 'amazon', titolo, negozio: 'Amazon Prime', piattaforma: 'pc',
+      immagine: e.match(/<img src="(https:\/\/[^"]+)"/)?.[1] || null, link,
+      valore: prezzo ? +prezzo : null, valuta: 'EUR',
+      inizio: e.match(/Offer valid from:<\/b>\s*(\d{4}-\d\d-\d\d) (\d\d:\d\d)/)?.slice(1).join('T') || null,
+      fine: giorno ? `${giorno}T21:59` : null, stato: 'ora',
+      nota: dove ? `Serve Prime · si riscatta su ${dove}` : 'Serve Prime',
+    });
+  }
+  return fuori;
+}
+
+/** Tutti i regali, senza doppioni (Epic e Amazon dalle loro fonti vincono su GamerPower). Una fonte giù non ferma le altre. */
 export async function tuttiRegali() {
-  const [e, g] = await Promise.allSettled([regaliEpic(), regaliGamerPower()]);
+  const [e, g, a] = await Promise.allSettled([regaliEpic(), regaliGamerPower(), regaliAmazon()]);
   const epic = e.status === 'fulfilled' ? e.value : null;
   const gp = g.status === 'fulfilled' ? g.value : null;
+  const amz = a.status === 'fulfilled' ? a.value : null;
   if (!epic) console.log('regali Epic non presi:', e.reason?.message);
   if (!gp) console.log('regali GamerPower non presi:', g.reason?.message);
+  if (!amz) console.log('regali Amazon non presi:', a.reason?.message);
   const giaEpic = new Map((epic || []).map((r) => [normalizza(r.titolo), r]));
-  const doppione = (r) => r.negozio === 'Epic Games Store' && giaEpic.get(normalizza(r.titolo));
+  const giaAmazon = new Set((amz || []).map((r) => normalizza(r.titolo)));
+  const doppione = (r) => (r.negozio === 'Epic Games Store' && giaEpic.get(normalizza(r.titolo)))
+    || (r.negozio === 'Amazon Prime' && giaAmazon.has(normalizza(r.titolo)));
   for (const r of gp || []) {   // Epic nasconde il prezzo dei giochi misteriosi: lo dà GamerPower
-    const e = doppione(r);
+    const e = r.negozio === 'Epic Games Store' && giaEpic.get(normalizza(r.titolo));
     if (e && e.valore == null && r.valore) { e.valore = r.valore; e.valuta = r.valuta; }
   }
-  const regali = [...(epic || []), ...(gp || []).filter((r) => !doppione(r))];
-  return { regali, fonti: [epic && 'epic', gp && 'gamerpower'].filter(Boolean) };
+  const regali = [...(epic || []), ...(amz || []), ...(gp || []).filter((r) => !doppione(r))];
+  return { regali, fonti: [epic && 'epic', gp && 'gamerpower', amz && 'amazon'].filter(Boolean) };
 }

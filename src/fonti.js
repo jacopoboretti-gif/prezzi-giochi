@@ -1,7 +1,7 @@
 // Fonti dei prezzi e delle schede: Steam Italia e Nintendo eShop Italia (nessuna chiave).
 // CheapShark non sta qui: lo interroga GitHub Actions (strumenti/cheapshark.mjs).
 
-const UA = 'PrezziGiochi/1.0 (+https://github.com)';
+export const UA = 'PrezziGiochi/1.0 (+https://github.com)';
 
 export async function scarica(url, tentativi = 2) {
   let ultimo;
