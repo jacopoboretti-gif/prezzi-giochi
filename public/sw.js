@@ -1,7 +1,7 @@
 // Prezzi giochi — service worker: la pagina si apre anche senza rete, con gli ultimi dati visti.
 // Pagina e file: prima la rete, se manca la copia salvata. Le API non passano mai dalla cache
 // (contengono la lista personale): ci pensa la pagina a ricordare l'ultimo stato.
-const CACHE = 'prezzi-giochi-v4';
+const CACHE = 'prezzi-giochi-v5';
 const FILE = ['/', '/app.js', '/stile.css', '/favicon.svg', '/manifest.webmanifest', '/fonts/jetbrains-mono-latin.woff2', '/fonts/inter-latin.woff2', '/icone/icona-192.png'];
 
 self.addEventListener('install', (e) => {
