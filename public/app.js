@@ -66,6 +66,16 @@ function el(tag, attr = {}, ...figli) {
   return n;
 }
 
+// Copertina di una riga: se manca o non si carica, al suo posto resta un riquadro vuoto.
+function miniatura(src, attr, classeVuota) {
+  const vuota = () => el('span', { class: classeVuota });
+  if (!src) return vuota();
+  const img = el('img', { ...attr, alt: '', loading: 'lazy' });
+  img.addEventListener('error', () => img.replaceWith(vuota()), { once: true });
+  img.src = src;
+  return img;
+}
+
 // ── VISTE: Lista, Aggiungi, Scopri, Amici, Impostazioni ──────
 // Una pagina sola, una vista per volta: la barra in basso passa dall'una all'altra.
 const VISTE = ['lista', 'aggiungi', 'scopri', 'amici', 'impostazioni'];
@@ -532,8 +542,7 @@ function rigaLista(g) {
   const az = g.verdetto?.azione;
   const chiave = risparmioChiave(g) > 0 ? eur.format(g.keyshop.prezzo) : null;
   const b = el('button', { type: 'button', class: 'riga-gioco' + (g.comprato ? ' is-comprato' : ''), 'data-id': g.id },
-    g.immagine ? el('img', { class: 'riga-gioco__img', src: g.immagine, alt: '', loading: 'lazy', decoding: 'async', width: '92', height: '43' })
-      : el('span', { class: 'riga-gioco__img riga-gioco__img--vuota' }),
+    miniatura(g.immagine, { class: 'riga-gioco__img', decoding: 'async', width: '92', height: '43' }, 'riga-gioco__img riga-gioco__img--vuota'),
     el('span', { class: 'riga-gioco__testo' },
       el('span', { class: 'riga-gioco__titolo', text: (g.priorita ? '★ ' : '') + g.titolo }),
       el('span', { class: 'riga-gioco__meta', text: meta })),
@@ -676,7 +685,7 @@ async function cerca(e) {
       btn.disabled = seguito;
       btn.setAttribute('aria-label', seguito ? `${r.titolo} è già nella lista` : `Segui ${r.titolo}`);
       const li = el('li', { class: 'risultato' + (seguito ? ' is-gia' : '') },
-        r.immagine ? el('img', { src: r.immagine, alt: '', loading: 'lazy', width: '116', height: '44' }) : el('span', { class: 'risultato__vuota' }),
+        miniatura(r.immagine, { width: '116', height: '44' }, 'risultato__vuota'),
         el('span', { class: 'risultato__nome', text: r.titolo },
           el('span', { class: 'risultato__prezzo', text: `${r.sistema} · ${prezzo}` })),
         btn);
@@ -711,7 +720,7 @@ function rigaPiano(x) {
   const piatt = nomePiattaforma(x);
   const extra = [x.priorita ? '★ priorità' : null, x.amici?.length ? `👥 con ${x.amici.join(', ')}` : null, x.motivo].filter(Boolean).join(' · ');
   return el('li', { class: 'riga-amico riga-piano' },
-    x.immagine ? el('img', { src: x.immagine, alt: '', loading: 'lazy', width: '92', height: '43' }) : el('span', { class: 'riga-amico__vuota' }),
+    miniatura(x.immagine, { width: '92', height: '43' }, 'riga-amico__vuota'),
     el('span', { class: 'riga-amico__nome', text: x.titolo },
       el('span', { class: 'riga-amico__info', text: `${piatt} · ${extra}` })),
     el('strong', { class: 'riga-piano__prezzo' + (x.stimato ? ' is-stima' : ''), text: (x.stimato ? '≈ ' : x.chiave ? '🔑 ' : '') + eur.format(x.prezzo) }));
@@ -913,9 +922,7 @@ function rigaClassifica(v, pos, inLista) {
     azione.setAttribute('aria-label', gia ? `${v.titolo} è già nella lista` : `Segui ${v.titolo}`);
     azione.addEventListener('click', () => segui({ piattaforma: 'steam', codice: v.appid, titolo: v.titolo }, azione, null, '#classifica-esito'));
   }
-  const vuota = () => el('span', { class: 'riga-amico__vuota' });
-  const img = httpsOk(v.immagine) ? el('img', { src: v.immagine, alt: '', loading: 'lazy', width: '92', height: '43' }) : vuota();
-  if (img.tagName === 'IMG') img.addEventListener('error', () => img.replaceWith(vuota()), { once: true });
+  const img = miniatura(httpsOk(v.immagine) ? v.immagine : null, { width: '92', height: '43' }, 'riga-amico__vuota');
   return el('li', { class: 'voce-cl' + (alMinimo ? ' voce-cl--minimo' : '') },
     el('span', { class: 'voce-cl__pos', text: String(pos) }),
     img,
@@ -945,7 +952,7 @@ function rigaGioco(g, extra) {
   const prezzo = g.negozio ? eur.format(g.negozio.prezzo) + (g.negozio.sconto > 0 ? ` (-${g.negozio.sconto}%)` : '') : '—';
   const titolo = g.link ? el('a', { href: g.link, target: '_blank', rel: 'noopener', text: g.titolo }) : el('span', { text: g.titolo });
   const li = el('li', { class: 'riga-amico' },
-    g.immagine ? el('img', { src: g.immagine, alt: '', loading: 'lazy', width: '92', height: '43' }) : el('span', { class: 'riga-amico__vuota' }),
+    miniatura(g.immagine, { width: '92', height: '43' }, 'riga-amico__vuota'),
     el('span', { class: 'riga-amico__nome' }, titolo,
       el('span', { class: 'riga-amico__info', text: [piatt, g.gruppo?.multi ? g.gruppo.etichetta : null, `${prezzo} su ${NEGOZI[g.piattaforma]}`].filter(Boolean).join(' · ') })),
     extra);

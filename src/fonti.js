@@ -76,6 +76,22 @@ export async function linguaSteamDi(appid) {
   return v?.success ? linguaSteam(v.data?.supported_languages) || 'no' : null;
 }
 
+// Le copertine dei giochi recenti stanno in percorsi con un codice che non si ricava dall'appid:
+// vale header_image della scheda. L'indirizzo fisso è solo il ripiego.
+const copertinaFissa = (appid) => `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}/header.jpg`;
+// Il ripiego si marca con ?v=1: così un gioco già ricontrollato non si richiede a ogni giro.
+const copertina = (appid, header) => (header && header !== copertinaFissa(appid) ? header : `${copertinaFissa(appid)}?v=1`);
+
+/** Gioco salvato con l'indirizzo fisso di prima: la sua copertina va ricontrollata. */
+export const copertinaDaRifare = (g) => g.piattaforma === 'steam' && g.immagine === copertinaFissa(g.codice);
+
+/** Copertina di un gioco Steam (una richiesta). */
+export async function copertinaSteam(appid) {
+  const d = await scarica(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=it&l=italian&filters=basic`);
+  if (!d?.[appid]) throw new Error('Steam: risposta senza dati');
+  return copertina(appid, d[appid].data?.header_image);
+}
+
 // ── Nintendo ───────────────────────────────────────────────────────────
 const SOLR = 'https://searching.nintendo-europe.com/it/select';
 const CAMPI_SOLR = 'title,nsuid_txt,url,image_url_h2x1_s,price_regular_f,price_discounted_f,price_has_discount_b,'
@@ -283,7 +299,7 @@ export async function scheda(piattaforma, codice) {
     if (!v?.success) return null;
     return {
       titolo: v.data.name, sistema: null,
-      immagine: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${codice}/header.jpg`,
+      immagine: copertina(codice, v.data.header_image),
       link: `https://store.steampowered.com/app/${codice}/`,
       gruppo: gruppoSteam(v.data.categories),
       lingua: linguaSteam(v.data.supported_languages) || 'no',
