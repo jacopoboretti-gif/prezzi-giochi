@@ -12,10 +12,11 @@ const CS = 'https://www.cheapshark.com/api/1.0';
 const pausa = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const aLotti = (l, n) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, i * n + n));
 
-async function scarica(url, opzioni = {}, tentativi = 3) {
+async function scarica(url, opzioni = {}, tentativi = 3, nullSe404 = false) {
   for (let i = 0; ; i++) {
     const r = await fetch(url, { ...opzioni, headers: { 'User-Agent': UA, Accept: 'application/json', ...opzioni.headers } });
     if (r.ok) return r.json();
+    if (r.status === 404 && nullSe404) return null;
     if (i >= tentativi - 1) throw new Error(`${url.split('?')[0]} -> ${r.status} ${(await r.text()).slice(0, 200)}`);
     await pausa(r.status === 429 ? 10_000 : 2_000 * (i + 1));
   }
@@ -29,7 +30,8 @@ if (!giochi.length) process.exit(0);
 const negozi = Object.fromEntries((await scarica(`${CS}/stores`)).map((s) => [s.storeID, s.storeName]));
 
 for (const g of giochi.filter((x) => !x.cs_id)) {
-  const r = await scarica(`${CS}/games?steamAppID=${g.codice}`);
+  // CheapShark risponde 404 se non ha il gioco in catalogo: si salta quello, non tutti gli altri
+  const r = await scarica(`${CS}/games?steamAppID=${g.codice}`, {}, 3, true);
   g.cs_id = r?.[0]?.gameID || null;
   await pausa(400);
 }
