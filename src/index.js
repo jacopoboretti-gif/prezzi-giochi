@@ -7,6 +7,8 @@
 //                     (strumenti/cheapshark.mjs) e li consegna a /api/interno/pc con la CHIAVE_INTERNA.
 //   IsThereAnyDeal    api.isthereanydeal.com  (con ITAD_KEY) offerte PC in euro per l'Italia, minimo storico in euro,
 //                     storico Steam per la stima ai saldi. Se manca o non risponde, valgono i dati CheapShark.
+//   GG.deals          api.gg.deals  (con GGDEALS_KEY) prezzo più basso nei key shop, in euro: riga a parte, solo per le
+//                     liste che la accendono; non entra mai in stato, verdetto, piano, storico o avvisi.
 //   Nintendo eShop IT api.ec.nintendo.com      prezzo in euro, sconto e scadenza (Switch e Switch 2)
 //   Nintendo Europa   searching.nintendo-europe.com  ricerca, schede e numero di giocatori
 //   Epic Games Store  giochi gratis della settimana e in arrivo (fonte ufficiale)
@@ -25,7 +27,7 @@
 // classifica voto Metacritic / prezzo (classifica.js, si aggiorna quando la si apre),
 // italiano, abbonamenti e bundle (extra.js, quando si apre la pagina), prezzo pieno alzato (rialzo).
 
-import { aLotti, cercaGemello, cercaSteam, cercaSwitch, idItad, prezziEshop, prezziItad, prezziSteam, scheda, storicoSteamItad, ultimoRialzo } from './fonti.js';
+import { aLotti, cercaGemello, cercaSteam, cercaSwitch, GG_MASSIMO, idItad, prezziEshop, prezziItad, prezziKeyshop, prezziSteam, scheda, storicoSteamItad, ultimoRialzo } from './fonti.js';
 import { saldiSteam } from './calendario.js';
 import { verdetto } from './verdetto.js';
 import { guardia, rigaAvvisoRimborso } from './rimborso.js';
@@ -139,6 +141,20 @@ async function offerteItad(env, giochi) {
   }
 }
 
+// Key shop: id gioco → { prezzo, minimo, link, preso }. Mai bloccante: se GG.deals non risponde,
+// o i giochi sono più di quanti ne accetta al minuto, resta il dato precedente con la sua data.
+async function prezziChiavi(env, giochi) {
+  const prima = Object.fromEntries(giochi.map((g) => [g.id, leggiJson(g.dati)?.keyshop ?? null]));
+  if (!env.GGDEALS_KEY || !giochi.length) return prima;
+  const da = [...giochi].sort((a, b) => (prima[a.id]?.preso || '').localeCompare(prima[b.id]?.preso || '')).slice(0, GG_MASSIMO);
+  try {
+    const p = await prezziKeyshop(env.GGDEALS_KEY, da.map((g) => g.codice));
+    const preso = adesso();
+    for (const g of da) prima[g.id] = { ...(p[g.codice] || { prezzo: null }), preso };
+  } catch (e) { console.log('key shop non aggiornati:', e.message); }
+  return prima;
+}
+
 // Storico per stagione di saldi (stima ai saldi): pochi giochi per volta, i più vecchi prima.
 async function aggiornaStagioni(env, giochi, massimo) {
   if (!env.ITAD_KEY) return 0;
@@ -225,10 +241,11 @@ async function aggiornaGiochi(env, giochi, { giroAvvisi = false, gemelli = 2 } =
     const gm = leggiJson(g.gemello);
     if (gm) (gm.piattaforma === 'steam' ? steamIds : swIds).push(gm.codice);
   }
-  const [pSteam, pSw, pItad] = await Promise.all([
+  const [pSteam, pSw, pItad, pChiavi] = await Promise.all([
     steamIds.length ? prezziSteam(steamIds) : {},
     swIds.length ? prezziEshop(swIds) : {},
     offerteItad(env, giochi.filter((g) => g.piattaforma === 'steam')),
+    prezziChiavi(env, giochi.filter((g) => g.piattaforma === 'steam')),
   ]);
   const prezzo = (p, c) => (p === 'steam' ? pSteam[c] : pSw[c]) ?? null;
 
@@ -264,7 +281,7 @@ async function aggiornaGiochi(env, giochi, { giroAvvisi = false, gemelli = 2 } =
     const rialzo = leggiJson(g.rialzo);
     const rialzoNuovo = rialzo && rialzo.data > (avvisato?.rialzo || '')
       && Date.now() - Date.parse(rialzo.data) <= RIALZO_AVVISO_GIORNI * 86_400_000 ? rialzo : null;
-    const dati = JSON.stringify({ negozio: g._negozio, cheapshark: g._cs });
+    const dati = JSON.stringify({ negozio: g._negozio, cheapshark: g._cs, keyshop: pChiavi[g.id] ?? undefined });
     const gp = JSON.stringify(g._gemelloPrezzo);
     if (giroAvvisi) {
       if (avvisato) cambi.push({ gioco: g, prima: avvisato, dopo: { negozio: g._negozio, cheapshark: g._cs }, stato, rialzo: rialzoNuovo });
@@ -388,7 +405,7 @@ async function lista(request, env) {
   const auth = request.headers.get('Authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   if (!/^[A-Za-z0-9_-]{30,80}$/.test(token)) return null;
-  return env.DB.prepare('SELECT id, nome, telegram_chat, avvisi, codice_amico, budget, puo_invitare FROM liste WHERE id = ?').bind(await sha256(token)).first();
+  return env.DB.prepare('SELECT id, nome, telegram_chat, avvisi, codice_amico, budget, puo_invitare, keyshop FROM liste WHERE id = ?').bind(await sha256(token)).first();
 }
 
 async function codiceAmico(env, l) {
@@ -492,13 +509,16 @@ async function statoLista(env, l) {
     v.amici_hanno = nomiHanno.get(g.id) || [];
     v.stima = v.piattaforma === 'steam' ? stimaSaldo(v.stagioni, prossimoSaldo) : null;
     v.verdetto = verdetto(v, saldi);
+    // Dopo il verdetto, apposta: i key shop non lo influenzano.
+    const ks = l.keyshop ? leggiJson(g.dati)?.keyshop : null;
+    v.keyshop = ks?.prezzo ? ks : null;
     return v;
   });
   const meseOra = oggi().slice(0, 7);
   const spesoMese = giochi.filter((g) => g.comprato_il?.startsWith(meseOra)).reduce((s, g) => s + (g.comprato_prezzo || 0), 0);
 
   return {
-    lista: { nome: l.nome, avvisi: !!l.avvisi, telegram: !!l.telegram_chat, codice_amico: await codiceAmico(env, l), budget: l.budget ?? null },
+    lista: { nome: l.nome, avvisi: !!l.avvisi, telegram: !!l.telegram_chat, codice_amico: await codiceAmico(env, l), budget: l.budget ?? null, keyshop: !!l.keyshop },
     inviti: l.puo_invitare ? await invitiDi(env, l) : null,
     ultimo_giro: giro?.valore || null,
     saldi,
@@ -724,6 +744,10 @@ async function api(request, env, url, ctx) {
     if ('avvisi' in d) {
       l.avvisi = d.avvisi ? 1 : 0;
       await env.DB.prepare('UPDATE liste SET avvisi = ? WHERE id = ?').bind(l.avvisi, l.id).run();
+    }
+    if ('keyshop' in d) {
+      l.keyshop = d.keyshop ? 1 : 0;
+      await env.DB.prepare('UPDATE liste SET keyshop = ? WHERE id = ?').bind(l.keyshop, l.id).run();
     }
     if ('budget' in d) {
       const b = d.budget === null || d.budget === '' ? null : Math.round(Number(d.budget) * 100) / 100;

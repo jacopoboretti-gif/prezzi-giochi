@@ -156,6 +156,7 @@ function riepilogo() {
   }
   b.hidden = !b.textContent;
   $('#avvisi').checked = !!dati.lista?.avvisi;
+  $('#keyshop').checked = !!dati.lista?.keyshop;
 }
 
 // ── CARD ─────────────────────────────────────────────────────
@@ -317,6 +318,24 @@ function card(g) {
     mv ? eur.format(mv.prezzo) : '—',
     mv ? el('small', { text: ` dal ${dataBreve(mv.da)}` }) : null,
   );
+
+  // Key shop (GG.deals): riga a parte, fuori dal verdetto. Solo se la lista l'ha accesa.
+  const ks = $('.chiavi', n);
+  if (!sw && dati.lista?.keyshop) {
+    const k = g.keyshop, kp = $('.chiavi__prezzo', ks);
+    if (k && /^https:\/\/gg\.deals\//.test(k.link || '')) {
+      kp.href = k.link;
+      kp.textContent = `da ${eur.format(k.prezzo)} su GG.deals`;
+      kp.setAttribute('aria-label', `${g.titolo} nei key shop da ${eur.format(k.prezzo)} (si apre GG.deals)`);
+      $('.chiavi__minimo', ks).textContent = [k.minimo ? `minimo ${eur.format(k.minimo)}` : '', `visto ${oraBreve(k.preso)}`].filter(Boolean).join(' · ');
+    } else {
+      kp.remove();
+      $('.chiavi__minimo', ks).textContent = 'nessun prezzo per ora';
+    }
+    const ig = $('.chiavi__cerca', ks);
+    ig.href = `https://www.instant-gaming.com/it/ricerca/?q=${encodeURIComponent(g.titolo.replace(/[™®©]/g, '').trim()).replace(/%20/g, '+')}`;
+    ig.setAttribute('aria-label', `Cerca ${g.titolo} su Instant Gaming (si apre in una nuova scheda)`);
+  } else ks.remove();
 
   // Barra: quanto manca al minimo storico (stessa valuta)
   const dist = $('.distanza', n);
@@ -1126,6 +1145,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       dati = await api('/api/impostazioni', { method: 'POST', body: JSON.stringify({ avvisi: e.target.checked }) });
       riepilogo();
+    } catch { e.target.checked = !e.target.checked; }
+  });
+  $('#keyshop').addEventListener('change', async (e) => {
+    try {
+      dati = await api('/api/impostazioni', { method: 'POST', body: JSON.stringify({ keyshop: e.target.checked }) });
+      disegna();
     } catch { e.target.checked = !e.target.checked; }
   });
   $('#budget').addEventListener('submit', async (e) => {

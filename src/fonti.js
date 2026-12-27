@@ -345,6 +345,29 @@ export async function bundleItad(chiave, id) {
   return { attivo, passati: passati.length, minimo };
 }
 
+// ── GG.deals (chiave GGDEALS_KEY, gg.deals/api) ──────────────────────────────
+// Prezzo più basso nei key shop e suo minimo, in euro. L'API non dice quale negozio lo fa:
+// il link è la pagina del gioco su GG.deals, non modificata. Va citata GG.deals.
+export const GG_MASSIMO = 100;   // giochi per richiesta; il limite al minuto conta i giochi, non le richieste
+
+/** appid Steam (al massimo 100) → { prezzo, minimo, link } o null se nessun key shop lo vende. */
+export async function prezziKeyshop(chiave, appids) {
+  const q = new URLSearchParams({ ids: appids.join(','), key: chiave, region: 'it' });
+  const r = await fetch(`https://api.gg.deals/v1/prices/by-steam-app-id/?${q}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+  if (!r.ok) throw new Error(`GG.deals ${r.status}`);
+  const d = await r.json();
+  if (!d?.success) throw new Error('GG.deals: risposta senza dati');
+  const numero = (x) => (x != null && +x > 0 ? +x : null);
+  const fuori = {};
+  for (const a of appids) {
+    const v = d.data?.[a], p = v?.prices;
+    const prezzo = p?.currency === 'EUR' ? numero(p.currentKeyshops) : null;
+    fuori[a] = prezzo != null && /^https:\/\/gg\.deals\//.test(v.url || '')
+      ? { prezzo, minimo: numero(p.historicalKeyshops), link: v.url } : null;
+  }
+  return fuori;
+}
+
 // ── Classifica voto/prezzo (Metascore di Metacritic, via ITAD) ──────────────
 // L'elenco offerte di ITAD si filtra per Metascore: chiedendo un voto alla volta il voto è esatto
 // senza aprire la scheda di ogni gioco.

@@ -295,6 +295,11 @@
               <span class="interruttore__pista" aria-hidden="true"></span>
               <span>Avvisami su Telegram quando un gioco tocca il minimo, cala di prezzo, scende sotto il mio obiettivo o viene regalato</span>
             </label>
+            <label class="interruttore">
+              <input type="checkbox" id="keyshop" role="switch" />
+              <span class="interruttore__pista" aria-hidden="true"></span>
+              <span>Mostra anche i key shop (Instant Gaming, Eneba, Kinguin…) nei giochi PC. Non sono negozi ufficiali: controlla regione della chiave e venditore. Il verdetto non ne tiene conto</span>
+            </label>
             <div class="link-personale">
               <p>Per aprire la lista su un altro dispositivo usa il tuo link personale. Non condividerlo: chi lo ha può modificare la lista.</p>
               <button class="btn btn--ghost btn--piccolo" id="copia-link" type="button">Copia il mio link</button>
@@ -368,7 +373,7 @@
           <article class="card">
             <span class="card__badge">PC · Steam + IsThereAnyDeal</span>
             <h3 class="card__title">Giochi per PC</h3>
-            <p class="card__desc">Il prezzo in euro del <em>negozio Steam italiano</em>. Da <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a> la migliore offerta in euro per l'Italia fra i negozi ufficiali (Steam, GOG, Epic, Humble, Fanatical…, niente key shop), il <em>minimo storico in euro</em> e lo storico dei prezzi. Se IsThereAnyDeal non risponde, valgono i dati di CheapShark, in dollari del mercato USA: lì si confrontano dollari con dollari.</p>
+            <p class="card__desc">Il prezzo in euro del <em>negozio Steam italiano</em>. Da <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a> la migliore offerta in euro per l'Italia fra i negozi ufficiali (Steam, GOG, Epic, Humble, Fanatical…, niente key shop), il <em>minimo storico in euro</em> e lo storico dei prezzi. Se IsThereAnyDeal non risponde, valgono i dati di CheapShark, in dollari del mercato USA: lì si confrontano dollari con dollari. Dalle impostazioni puoi accendere una riga a parte col prezzo più basso nei <em>key shop</em>, da <a href="https://gg.deals/" rel="noopener">GG.deals</a>: non dice quale negozio lo fa e non entra nel verdetto né nel piano.</p>
           </article>
           <article class="card">
             <span class="card__badge">Nintendo eShop Italia · €</span>
@@ -441,7 +446,7 @@
   <footer class="footer">
     <div class="container footer__inner">
       <span>Prezzi giochi<span class="cursore">_</span> · progetto personale</span>
-      <span>Dati: <a href="https://store.steampowered.com/" rel="noopener">Steam</a>, <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a>, <a href="https://www.cheapshark.com/" rel="noopener">CheapShark</a>, <a href="https://www.nintendo.com/it-it/" rel="noopener">Nintendo eShop</a>, <a href="https://store.epicgames.com/it/free-games" rel="noopener">Epic Games Store</a>. Giochi regalati: <a href="https://www.gamerpower.com/" rel="noopener">GamerPower</a>, <a href="https://github.com/eikowagenknecht/lootscraper" rel="noopener">LootScraper</a> (Amazon Prime). Non affiliato.</span>
+      <span>Dati: <a href="https://store.steampowered.com/" rel="noopener">Steam</a>, <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a>, <a href="https://www.cheapshark.com/" rel="noopener">CheapShark</a>, <a href="https://gg.deals/" rel="noopener">GG.deals</a> (key shop), <a href="https://www.nintendo.com/it-it/" rel="noopener">Nintendo eShop</a>, <a href="https://store.epicgames.com/it/free-games" rel="noopener">Epic Games Store</a>. Giochi regalati: <a href="https://www.gamerpower.com/" rel="noopener">GamerPower</a>, <a href="https://github.com/eikowagenknecht/lootscraper" rel="noopener">LootScraper</a> (Amazon Prime). Non affiliato.</span>
     </div>
   </footer>
 
@@ -476,6 +481,12 @@
           <div class="distanza__barra" aria-hidden="true"><span class="distanza__riempi"></span></div>
           <p class="distanza__testo"></p>
         </div>
+        <p class="chiavi">
+          <span class="chiavi__testo">Key shop:</span>
+          <a class="chiavi__prezzo" target="_blank" rel="noopener"></a>
+          <span class="chiavi__minimo"></span>
+          <a class="chiavi__cerca" target="_blank" rel="noopener">Cerca su Instant Gaming</a>
+        </p>
         <p class="fisico">
           <span class="fisico__testo">Copia fisica:</span>
           <a class="fisico__link" data-negozio="trovaprezzi" target="_blank" rel="noopener">Trovaprezzi</a>

@@ -158,6 +158,11 @@ IsThereAnyDeal (consigliato): registra un'app su isthereanydeal.com/apps/my/, po
 Regole d'uso dell'API: uso personale consentito, uso privato oltre il personale solo con il loro
 consenso, dati non modificati, citare IsThereAnyDeal (la pagina lo fa nel piè di pagina).
 
+Key shop (facoltativo): crea la chiave nelle impostazioni di [GG.deals](https://gg.deals/api/), poi
+`npx wrangler secret put GGDEALS_KEY` (in locale, `GGDEALS_KEY=…` in `.dev.vars`). Ogni lista accende
+la riga dalle impostazioni; di base è spenta. L'API dà solo il prezzo più basso fra i key shop, senza
+il nome del negozio, e non entra in verdetto, piano o avvisi. GG.deals va citata con un link.
+
 Avvisi Telegram (facoltativi): `npx wrangler secret put TELEGRAM_BOT_TOKEN`, poi crea la lista con
 la chat nella variabile `TELEGRAM_CHAT`. L'interruttore compare nella pagina solo per le liste
 con una chat.
