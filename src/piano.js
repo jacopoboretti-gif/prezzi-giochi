@@ -23,6 +23,12 @@ export function prezzoOggi(g) {
   return s == null ? null : { prezzo: s, negozio: { switch: 'eShop', xbox: 'Xbox Store' }[g.piattaforma] || 'Steam' };
 }
 
+/** Il meno che si spende oggi: la chiave, se la lista ha i key shop accesi e costa meno dei negozi ufficiali. */
+export function prezzoMinimo(g) {
+  const u = prezzoOggi(g), k = g.keyshop?.prezzo;
+  return k > 0 && (!u || k < u.prezzo - 0.005) ? { prezzo: k, negozio: 'key shop', chiave: true } : u;
+}
+
 /** Prezzo che ci si può aspettare ai saldi, con la fonte. Mai più alto del prezzo di oggi. */
 export function prezzoAiSaldi(g, saldo) {
   const ora = prezzoOggi(g)?.prezzo;
@@ -58,8 +64,8 @@ export function piano(giochi, { budget = null, spesoMese = 0, adesso = Date.now(
   const resto = (mese) => (budget == null ? Infinity : budget - (mese === meseOra ? spesoMese : 0) - (usato[mese] || 0));
   const prendi = (t, voce) => { t.giochi.push(voce); usato[t.mese] = tondo((usato[t.mese] || 0) + voce.prezzo); };
 
-  const daPianificare = giochi.filter((g) => !g.comprato && prezzoOggi(g) && g.verdetto);
-  const risparmioAtteso = (g) => (g.piattaforma === 'steam' && prossimi[0] ? prezzoOggi(g).prezzo - (prezzoAiSaldi(g, prossimi[0])?.prezzo ?? prezzoOggi(g).prezzo) : 0);
+  const daPianificare = giochi.filter((g) => !g.comprato && prezzoMinimo(g) && g.verdetto);
+  const risparmioAtteso = (g) => (g.piattaforma === 'steam' && prossimi[0] && prezzoOggi(g) ? prezzoOggi(g).prezzo - (prezzoAiSaldi(g, prossimi[0])?.prezzo ?? prezzoOggi(g).prezzo) : 0);
   daPianificare.sort((a, b) => (b.priorita || 0) - (a.priorita || 0)
     || (b.amici?.length || 0) - (a.amici?.length || 0)
     || (a.verdetto.azione === 'compra' ? 0 : 1) - (b.verdetto.azione === 'compra' ? 0 : 1)
@@ -68,29 +74,32 @@ export function piano(giochi, { budget = null, spesoMese = 0, adesso = Date.now(
   const quandoScende = [], fuori = [];
   let risparmio = 0;
   for (const g of daPianificare) {
-    const oggiP = prezzoOggi(g);
+    const oggiP = prezzoMinimo(g);
     const ora = oggiP.prezzo;
     const base = { id: g.id, titolo: g.titolo, immagine: g.immagine, piattaforma: g.piattaforma, prezzo_ora: ora, priorita: !!g.priorita, amici: g.amici || [] };
     const consoleFerma = g.piattaforma !== 'steam' && g.verdetto.azione !== 'compra';
     if (consoleFerma) { quandoScende.push({ ...base, prezzo: ora, motivo: g.verdetto.breve }); continue; }
 
     // Tappe possibili per questo gioco, in ordine: subito se conviene, altrimenti i saldi.
-    const subito = g.verdetto.azione === 'compra' || (inCorso && g.piattaforma === 'steam' && g.verdetto.azione !== 'aspetta');
+    // Una chiave che costa già quanto ci si aspetta ai prossimi saldi, o meno, si prende subito.
+    const attesi = prossimi.map((s) => prezzoAiSaldi(g, s)?.prezzo).filter((x) => x != null);
+    const subito = g.verdetto.azione === 'compra' || (oggiP.chiave && attesi.every((x) => ora <= x + 0.005)) || (inCorso && g.piattaforma === 'steam' && g.verdetto.azione !== 'aspetta');
     const candidate = [];
     if (subito) candidate.push({ t: tappe[0], prezzo: ora, fonte: 'oggi' });
     if (g.piattaforma === 'steam') {
       for (const t of tappe.slice(1)) {
         const p = prezzoAiSaldi(g, t.saldo);
-        candidate.push({ t, prezzo: p.prezzo, fonte: p.fonte, coerente: p.coerente });
+        if (p) candidate.push({ t, prezzo: p.prezzo, fonte: p.fonte, coerente: p.coerente });
       }
     }
     let messo = false, slittato = false;
     for (const c of candidate) {
       if (c.prezzo <= resto(c.t.mese) + 0.005) {
-        const motivo = c.fonte === 'storico' ? `come ai saldi degli anni scorsi${c.coerente ? '' : ' (stima indicativa)'}`
+        const conChiave = c.fonte === 'oggi' && c.t.chiave === 'adesso' && oggiP.chiave;
+        const motivo = conChiave ? '🔑 con chiave, da un key shop' : c.fonte === 'storico' ? `come ai saldi degli anni scorsi${c.coerente ? '' : ' (stima indicativa)'}`
           : c.fonte === 'minimo' ? 'se torna al minimo storico'
             : c.t.chiave === 'adesso' ? `${g.verdetto.breve}${!['Steam', 'eShop', 'Xbox Store'].includes(oggiP.negozio) ? ` · su ${oggiP.negozio}` : ''}` : 'nessun ribasso previsto';
-        prendi(c.t, { ...base, prezzo: c.prezzo, stimato: c.fonte !== 'oggi', fonte: c.fonte,
+        prendi(c.t, { ...base, prezzo: c.prezzo, stimato: c.fonte !== 'oggi', fonte: c.fonte, chiave: !!conChiave,
           motivo: slittato ? `${motivo} · spostato: prima non c'era budget` : motivo });
         risparmio += Math.max(0, ora - c.prezzo);
         messo = true;

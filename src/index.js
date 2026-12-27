@@ -8,7 +8,7 @@
 //   IsThereAnyDeal    api.isthereanydeal.com  (con ITAD_KEY) offerte PC in euro per l'Italia, minimo storico in euro,
 //                     storico Steam per la stima ai saldi. Se manca o non risponde, valgono i dati CheapShark.
 //   GG.deals          api.gg.deals  (con GGDEALS_KEY) prezzo più basso nei key shop, in euro: riga a parte, solo per le
-//                     liste che la accendono; non entra mai in stato, verdetto, piano, storico o avvisi.
+//                     liste che la accendono; lì conta per obiettivo, piano e avvisi, mai per stato e storico.
 //   Nintendo eShop IT api.ec.nintendo.com      prezzo in euro, sconto e scadenza (Switch e Switch 2)
 //   Xbox Italia       displaycatalog.mp.microsoft.com  prezzo in euro, sconto e scadenza; catalog.gamepass.com per Game Pass.
 //                     Catalogo pubblico ma non documentato: se non risponde, i giochi Xbox tengono gli ultimi dati.
@@ -34,7 +34,7 @@ import { saldiSteam } from './calendario.js';
 import { verdetto } from './verdetto.js';
 import { guardia, rigaAvvisoRimborso } from './rimborso.js';
 import { minimiPerStagione, stimaSaldo } from './stima.js';
-import { piano } from './piano.js';
+import { piano, prezzoMinimo, prezzoOggi } from './piano.js';
 import { minore, normalizza, riscatto, tuttiRegali } from './regali.js';
 import { aggiornaCategoria, daRifare, leggiCategorie } from './classifica.js';
 import { arricchisci } from './extra.js';
@@ -301,8 +301,8 @@ async function aggiornaGiochi(env, giochi, { giroAvvisi = false, gemelli = 2 } =
     const dati = JSON.stringify({ negozio: g._negozio, cheapshark: g._cs, keyshop: pChiavi[g.id] ?? undefined });
     const gp = JSON.stringify(g._gemelloPrezzo), gp2 = JSON.stringify(g._gemello2Prezzo);
     if (giroAvvisi) {
-      if (avvisato) cambi.push({ gioco: g, prima: avvisato, dopo: { negozio: g._negozio, cheapshark: g._cs }, stato, rialzo: rialzoNuovo });
-      const ricorda = { stato, prezzo: g._negozio?.prezzo ?? null, rialzo: rialzo?.data ?? avvisato?.rialzo ?? null };
+      if (avvisato) cambi.push({ gioco: g, prima: avvisato, dopo: { negozio: g._negozio, cheapshark: g._cs, keyshop: pChiavi[g.id] ?? null }, stato, rialzo: rialzoNuovo });
+      const ricorda = { stato, prezzo: g._negozio?.prezzo ?? null, rialzo: rialzo?.data ?? avvisato?.rialzo ?? null, chiave: pChiavi[g.id]?.prezzo ?? avvisato?.chiave ?? null };
       aggiorna.push(db.prepare('UPDATE giochi SET stato = ?, dati = ?, gemello_prezzo = ?, gemello2_prezzo = ?, aggiornato = ?, avvisato = ?, rialzo = ? WHERE id = ?')
         .bind(stato, dati, gp, gp2, adesso(), JSON.stringify(ricorda), g.rialzo ?? null, g.id));
     } else {
@@ -347,6 +347,23 @@ function righeAvviso(c, obiettivo, amici) {
   return righe;
 }
 
+// Key shop, solo per le liste che li hanno accesi e solo se costano meno dei negozi ufficiali.
+// Due casi, per non riempire di messaggi: sotto l'obiettivo, o tornato al minimo dopo un calo di almeno 1 €.
+function righeChiave(c, obiettivo) {
+  const k = c.dopo.keyshop, prima = c.prima?.chiave ?? null;
+  const p = prezzoMinimo({ ...c.dopo, piattaforma: c.gioco.piattaforma });
+  if (!p?.chiave) return [];
+  const u = prezzoOggi({ ...c.dopo, piattaforma: c.gioco.piattaforma });
+  const confronto = u ? ` (ufficiale ${eur(u.prezzo)} su ${u.negozio})` : '';
+  if (obiettivo && p.prezzo <= obiettivo && !(u && u.prezzo <= obiettivo) && !(prima != null && prima <= obiettivo)) {
+    return [`🔑🎯 ${c.gioco.titolo}: ${eur(p.prezzo)} con chiave, sotto il tuo obiettivo di ${eur(obiettivo)}${confronto} → ${k.link}`];
+  }
+  if (prima != null && prima - p.prezzo >= 0.995 && k.minimo && p.prezzo <= k.minimo + 0.01) {
+    return [`🔑 ${c.gioco.titolo}: ${eur(p.prezzo)} con chiave, il minimo di sempre nei key shop${confronto} → ${k.link}`];
+  }
+  return [];
+}
+
 // Giochi comprati nella finestra di rimborso il cui prezzo è sceso (e non ancora avvisati a quel prezzo).
 async function righeRimborso(env, listaId) {
   const { results } = await env.DB.prepare(
@@ -383,7 +400,7 @@ async function mandaAvvisi(env, cambi, origine) {
     "SELECT * FROM regali WHERE stato = 'ora' AND avvisato = 0 AND (fine IS NULL OR fine > ?)",
   ).bind(adesso()).all();
   const { results: liste } = await env.DB.prepare(
-    "SELECT id, telegram_chat FROM liste WHERE avvisi = 1 AND telegram_chat IS NOT NULL AND telegram_chat != ''",
+    "SELECT id, telegram_chat, keyshop FROM liste WHERE avvisi = 1 AND telegram_chat IS NOT NULL AND telegram_chat != ''",
   ).all();
   for (const l of liste) {
     const { results: seg } = await env.DB.prepare('SELECT gioco_id, obiettivo FROM seguiti WHERE lista_id = ? AND comprato_il IS NULL').bind(l.id).all();
@@ -397,7 +414,7 @@ async function mandaAvvisi(env, cambi, origine) {
     const rimborsi = await righeRimborso(env, l.id);
     const { results: titoli } = await env.DB.prepare('SELECT g.titolo FROM seguiti s JOIN giochi g ON g.id = s.gioco_id WHERE s.lista_id = ?').bind(l.id).all();
     const righe = [...rimborsi.righe, ...cambi.filter((c) => ob.has(c.gioco.id))
-      .flatMap((c) => righeAvviso(c, ob.get(c.gioco.id), amiciDi.get(c.gioco.id))),
+      .flatMap((c) => [...righeAvviso(c, ob.get(c.gioco.id), amiciDi.get(c.gioco.id)), ...(l.keyshop ? righeChiave(c, ob.get(c.gioco.id)) : [])]),
       ...righeRegali(nuoviRegali, new Set(titoli.map((t) => normalizza(t.titolo))))];
     if (!righe.length) continue;
     try {
@@ -528,10 +545,9 @@ async function statoLista(env, l) {
     v.amici = nomiAmici.get(g.id) || [];
     v.amici_hanno = nomiHanno.get(g.id) || [];
     v.stima = v.piattaforma === 'steam' ? stimaSaldo(v.stagioni, prossimoSaldo) : null;
-    v.verdetto = verdetto(v, saldi);
-    // Dopo il verdetto, apposta: i key shop non lo influenzano.
     const ks = l.keyshop ? leggiJson(g.dati)?.keyshop : null;
     v.keyshop = ks?.prezzo ? ks : null;
+    v.verdetto = verdetto(v, saldi);
     return v;
   });
   const meseOra = oggi().slice(0, 7);

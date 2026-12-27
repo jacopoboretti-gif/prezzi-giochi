@@ -5,6 +5,7 @@
 
 import { fraseStima } from './stima.js';
 import { SALDI_STEAM } from './calendario.js';
+import { prezzoMinimo, prezzoOggi } from './piano.js';
 
 const fmtData = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', timeZone: 'Europe/Rome' });
 const eur = (x) => x.toFixed(2).replace('.', ',') + ' €';
@@ -170,8 +171,24 @@ export function verdetto(g, saldi) {
     v.motivo += ` ${dove[0].toUpperCase()}${dove.slice(1)} oggi costa ${eur(gm.negozio.prezzo)}, ${eur(qui - gm.negozio.prezzo)} in meno.`;
   }
   rialzo(v, g, saldi);
+  conChiave(v, g);
   abbonamentiEBundle(v, g, qui);
   return v;
+}
+
+// Key shop (GG.deals), solo se la lista li ha accesi e solo quando costano meno dei negozi ufficiali.
+// Sotto l'obiettivo valgono come un acquisto; altrimenti il consiglio resta quello, con il prezzo accanto.
+function conChiave(v, g) {
+  const p = prezzoMinimo(g);
+  if (!p?.chiave) return;
+  const u = prezzoOggi(g);
+  if (g.obiettivo && p.prezzo <= g.obiettivo && !(u && u.prezzo <= g.obiettivo)) {
+    v.azione = 'compra';
+    v.breve = 'Sotto il tuo obiettivo, con chiave';
+    v.motivo = `Con chiave costa ${eur(p.prezzo)}, sotto i ${eur(g.obiettivo)} che avevi scelto.${u ? ` Nei negozi ufficiali il minimo oggi è ${eur(u.prezzo)}, su ${u.negozio}.` : ''}`;
+    return;
+  }
+  v.motivo += ` Con chiave costa ${eur(p.prezzo)}${u ? `, ${eur(u.prezzo - p.prezzo)} in meno` : ''}.`;
 }
 
 // Prezzo pieno alzato dal negozio: niente sconti Steam per 30 giorni, e sconti che partono dal prezzo alzato.

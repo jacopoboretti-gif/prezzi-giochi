@@ -714,7 +714,7 @@ function rigaPiano(x) {
     x.immagine ? el('img', { src: x.immagine, alt: '', loading: 'lazy', width: '92', height: '43' }) : el('span', { class: 'riga-amico__vuota' }),
     el('span', { class: 'riga-amico__nome', text: x.titolo },
       el('span', { class: 'riga-amico__info', text: `${piatt} · ${extra}` })),
-    el('strong', { class: 'riga-piano__prezzo' + (x.stimato ? ' is-stima' : ''), text: (x.stimato ? '≈ ' : '') + eur.format(x.prezzo) }));
+    el('strong', { class: 'riga-piano__prezzo' + (x.stimato ? ' is-stima' : ''), text: (x.stimato ? '≈ ' : x.chiave ? '🔑 ' : '') + eur.format(x.prezzo) }));
 }
 
 function disegnaPiano() {
