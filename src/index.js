@@ -29,7 +29,7 @@
 // classifica voto Metacritic / prezzo (classifica.js, si aggiorna quando la si apre),
 // italiano, abbonamenti e bundle (extra.js, quando si apre la pagina), prezzo pieno alzato (rialzo).
 
-import { abbonamentiXbox, aLotti, cercaGemello, cercaSteam, cercaSwitch, cercaXbox, GG_MASSIMO, idItad, prezziEshop, prezziItad, prezziKeyshop, prezziSteam, prezziXbox, scheda, storicoSteamItad, ultimoRialzo } from './fonti.js';
+import { abbonamentiXbox, aLotti, cercaGemello, cercaSteam, cercaSwitch, cercaXbox, copertinaDaRifare, copertinaSteam, GG_MASSIMO, idItad, prezziEshop, prezziItad, prezziKeyshop, prezziSteam, prezziXbox, scheda, storicoSteamItad, ultimoRialzo } from './fonti.js';
 import { saldiSteam } from './calendario.js';
 import { verdetto } from './verdetto.js';
 import { guardia, rigaAvvisoRimborso } from './rimborso.js';
@@ -43,6 +43,7 @@ const TOLLERANZA = 0.01;   // $: "minimo storico" se l'offerta è entro un cente
 const VICINO = 0.10;       // "vicino al minimo" se entro il 10%
 const PAUSA_AGGIORNA = 5 * 60 * 1000;   // pulsante Aggiorna: al massimo ogni 5 minuti per lista
 const GEMELLI_PER_GIRO = 6;             // ricerche di gemelli per controllo (limite di richieste del piano gratuito)
+const COPERTINE_PER_GIRO = 3;            // copertine Steam ricontrollate per volta (stesso limite di richieste)
 const RICERCA_GEMELLO_OGNI = 30;        // giorni: un gioco senza gemello si ricontrolla (arrivano nuove versioni)
 const TENTATIVI_AMICO = 20;             // codici amico sbagliati al giorno per lista
 const STAGIONI_PER_GIRO = 15;           // storici ITAD per controllo (1 richiesta a gioco; limite 100 ogni 5 minuti)
@@ -239,11 +240,22 @@ async function cercaGemelli(db, giochi, massimo) {
   }
 }
 
+// Copertine salvate con l'indirizzo fisso (per i giochi recenti dà 404): si riprendono dalla scheda.
+async function riparaCopertine(db, giochi) {
+  for (const g of giochi.filter(copertinaDaRifare).slice(0, COPERTINE_PER_GIRO)) {
+    try {
+      g.immagine = await copertinaSteam(g.codice);
+      await db.prepare('UPDATE giochi SET immagine = ? WHERE id = ?').bind(g.immagine, g.id).run();
+    } catch (e) { console.log('copertina non presa', g.titolo, e.message); }
+  }
+}
+
 // Aggiorna i giochi indicati: prezzi (anche dei gemelli), storico, stato.
 // Con giroAvvisi restituisce i cambiamenti rispetto al giro programmato precedente.
 async function aggiornaGiochi(env, giochi, { giroAvvisi = false, gemelli = 2 } = {}) {
   const db = env.DB;
   await cercaGemelli(db, giochi, gemelli);
+  await riparaCopertine(db, giochi);
 
   const codici = { steam: [], switch: [], xbox: [] };
   for (const g of giochi) {
