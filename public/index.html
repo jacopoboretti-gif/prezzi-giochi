@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Prezzi giochi — i giochi che aspetto, al prezzo giusto</title>
-  <meta name="description" content="Lista personale dei giochi da comprare: prezzi Steam e Nintendo eShop in euro, migliore offerta fra i negozi ufficiali e minimo storico." />
+  <meta name="description" content="Lista personale dei giochi da comprare: prezzi Steam, Nintendo eShop e Xbox in euro, migliore offerta fra i negozi ufficiali e minimo storico." />
   <meta name="robots" content="noindex" />
   <meta name="referrer" content="no-referrer" />
   <meta name="color-scheme" content="dark" />
@@ -77,7 +77,7 @@
       <div class="container">
         <p class="hero__status" id="ultimo-giro" role="status">Carico la lista…</p>
         <h1 class="hero__title" id="titolo"><span id="saluto">I giochi che aspetto,</span> <em>al prezzo giusto.</em></h1>
-        <p class="hero__subtitle">Prezzi <strong>Steam</strong> e <strong>Nintendo eShop</strong> in euro, la migliore offerta fra i negozi ufficiali e il <strong>minimo storico</strong>. Controllo due volte al giorno, da solo, e ti dico se <strong>comprare o aspettare</strong>.</p>
+        <p class="hero__subtitle">Prezzi <strong>Steam</strong>, <strong>Nintendo eShop</strong> e <strong>Xbox</strong> in euro, la migliore offerta fra i negozi ufficiali e il <strong>minimo storico</strong>. Controllo due volte al giorno, da solo, e ti dico se <strong>comprare o aspettare</strong>.</p>
         <!-- Con la lista aperta: solo il riepilogo che serve -->
         <div class="riepilogo" id="riepilogo" hidden>
           <p class="riepilogo__grande"><strong id="r-numero">–</strong> <span id="r-testo">da comprare ora</span></p>
@@ -156,6 +156,7 @@
               <legend class="vh">Dove cercare</legend>
               <label><input type="radio" name="piattaforma" value="steam" checked /><span>PC · Steam</span></label>
               <label><input type="radio" name="piattaforma" value="switch" /><span>Nintendo Switch</span></label>
+              <label><input type="radio" name="piattaforma" value="xbox" /><span>Xbox</span></label>
             </fieldset>
             <div class="cerca__riga">
               <label class="vh" for="cerca-q">Titolo del gioco</label>
@@ -185,6 +186,7 @@
                 <button type="button" class="filtro" data-filtro="minimo" aria-pressed="false">Al minimo</button>
                 <button type="button" class="filtro" data-filtro="pc" aria-pressed="false">PC</button>
                 <button type="button" class="filtro" data-filtro="switch" aria-pressed="false">Switch</button>
+                <button type="button" class="filtro" data-filtro="xbox" aria-pressed="false">Xbox</button>
                 <button type="button" class="filtro" data-filtro="italiano" aria-pressed="false">In italiano</button>
                 <button type="button" class="filtro" data-filtro="pieno" aria-pressed="false">Prezzo pieno</button>
                 <button type="button" class="filtro" data-filtro="comprati" aria-pressed="false">Comprati</button>
@@ -339,7 +341,7 @@
           <p class="testo classifica__descrizione" id="cl-descrizione"></p>
           <p class="nota" id="classifica-esito" role="status">Carico la classifica…</p>
           <ol class="classifica" id="classifica-lista"></ol>
-          <p class="nota classifica__fonte">Voti: Metascore di <a href="https://www.metacritic.com/" rel="noopener">Metacritic</a>, solo la critica, tramite <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a>. Ogni categoria si rifà ogni 12 ore, quando qualcuno apre questa sezione. Solo PC: per Switch non c'è una fonte gratuita che dia voto e prezzo insieme.</p>
+          <p class="nota classifica__fonte">Voti: Metascore di <a href="https://www.metacritic.com/" rel="noopener">Metacritic</a>, solo la critica, tramite <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a>. Ogni categoria si rifà ogni 12 ore, quando qualcuno apre questa sezione. Solo PC: per Switch e Xbox non c'è una fonte gratuita che dia voto e prezzo insieme.</p>
         </div>
       </section>
 
@@ -381,6 +383,11 @@
             <p class="card__desc">Prezzo, sconto e <em>data di fine dello sconto</em> dal Nintendo eShop italiano. Per Nintendo non esiste una fonte gratuita del minimo storico: vale il <em>minimo visto</em>, il più basso registrato da quando il gioco è in una lista. La copia fisica spesso costa meno: ogni gioco Switch ha i link per confrontarla su Trovaprezzi e Idealo.</p>
           </article>
           <article class="card">
+            <span class="card__badge">Xbox Store Italia · €</span>
+            <h3 class="card__title">Giochi per Xbox</h3>
+            <p class="card__desc">Prezzo, sconto e <em>data di fine dello sconto</em> dal catalogo del Microsoft Store italiano, quello pagato da tutti: gli sconti riservati agli abbonati Game Pass non li conto. Anche qui vale il <em>minimo visto</em>. Se il gioco è nel catalogo <em>Game Pass</em> per console o in EA Play lo dico. Il catalogo è pubblico ma Microsoft non lo garantisce: se smette di rispondere resta l'ultimo prezzo, con la sua data.</p>
+          </article>
+          <article class="card">
             <span class="card__badge">Compra o aspetta</span>
             <h3 class="card__title">Il verdetto</h3>
             <p class="card__desc">Ogni gioco ha un consiglio in parole, con il motivo: minimo storico, distanza dal minimo, <em>date ufficiali dei saldi Steam</em> (pubblicate da Valve), scadenza dello sconto Nintendo e il tuo prezzo obiettivo. Nessuna previsione inventata: solo dati che si possono controllare.</p>
@@ -403,12 +410,12 @@
           <article class="card">
             <span class="card__badge">Prezzo alzato</span>
             <h3 class="card__title">Quando il prezzo sale</h3>
-            <p class="card__desc">Se Steam o l'eShop alzano il prezzo pieno, lo segno, con un avviso Telegram nei primi giorni. Le <a href="https://partner.steamgames.com/doc/marketing/discounts" rel="noopener">regole di Steam</a> vietano gli sconti per <em>30 giorni</em> dopo un aumento, saldi stagionali compresi: il verdetto dice da che giorno può tornare in sconto e quali saldi salta. Se uno sconto parte dal prezzo alzato, dico quanto risparmi davvero rispetto a prima.</p>
+            <p class="card__desc">Se Steam, l'eShop o l'Xbox Store alzano il prezzo pieno, lo segno, con un avviso Telegram nei primi giorni. Le <a href="https://partner.steamgames.com/doc/marketing/discounts" rel="noopener">regole di Steam</a> vietano gli sconti per <em>30 giorni</em> dopo un aumento, saldi stagionali compresi: il verdetto dice da che giorno può tornare in sconto e quali saldi salta. Se uno sconto parte dal prezzo alzato, dico quanto risparmi davvero rispetto a prima.</p>
           </article>
           <article class="card">
             <span class="card__badge">Dopo l'acquisto</span>
             <h3 class="card__title">Il guardiano del rimborso</h3>
-            <p class="card__desc">Quando compri un gioco premi <em>«L'ho comprato»</em>: per 14 giorni continuo a seguirlo. Se su Steam scende, ti avviso. Steam rimborsa entro 14 giorni dall'acquisto e con meno di 2 ore di gioco, e Valve dice che chiedere il rimborso per ricomprarlo ai saldi non è un abuso. L'eShop Nintendo di norma non rimborsa.</p>
+            <p class="card__desc">Quando compri un gioco premi <em>«L'ho comprato»</em>: per 14 giorni continuo a seguirlo. Se su Steam scende, ti avviso. Steam rimborsa entro 14 giorni dall'acquisto e con meno di 2 ore di gioco, e Valve dice che chiedere il rimborso per ricomprarlo ai saldi non è un abuso. Per i giochi Xbox il rimborso si chiede di norma entro 14 giorni, se ci hai giocato poco, e Microsoft decide caso per caso. L'eShop Nintendo di norma non rimborsa.</p>
           </article>
           <article class="card">
             <span class="card__badge">Ai prossimi saldi</span>
@@ -416,9 +423,9 @@
             <p class="card__desc">Con lo storico completo dei prezzi guardo quanto è sceso il gioco negli stessi saldi degli anni scorsi: «ai saldi invernali del 2025 è sceso a 6,49 €, nel 2024 a 6,24 €». Non è una previsione inventata: è quello che è successo, e dico su quanti anni si basa. Lo storico arriva da IsThereAnyDeal: finché non è collegato, il piano usa il minimo storico come riferimento.</p>
           </article>
           <article class="card">
-            <span class="card__badge">PC ↔ Switch</span>
-            <h3 class="card__title">Lo stesso gioco, due negozi</h3>
-            <p class="card__desc">Se un gioco esiste sia su Steam sia sull'eShop, la card mostra il prezzo dell'altra versione in euro e dove conviene oggi. L'abbinamento si fa solo con titoli identici; se sbaglia, lo nascondi con un clic.</p>
+            <span class="card__badge">PC ↔ Switch ↔ Xbox</span>
+            <h3 class="card__title">Lo stesso gioco, altri negozi</h3>
+            <p class="card__desc">Se un gioco esiste anche su un'altra piattaforma (Steam, eShop o Xbox), la card mostra il prezzo delle altre versioni in euro e dove conviene oggi. L'abbinamento si fa solo con titoli identici; se sbaglia, lo nascondi con un clic.</p>
           </article>
           <article class="card">
             <span class="card__badge">Gratis · Epic + GamerPower + Amazon</span>
@@ -430,7 +437,7 @@
             <h3 class="card__title">Come leggere le etichette</h3>
             <ul class="card__lista legenda">
               <li><span class="stato stato--minimo">Minimo storico</span> l'offerta migliore tocca il minimo di sempre</li>
-              <li><span class="stato stato--visto">Minimo visto</span> Switch: in sconto al prezzo più basso visto finora</li>
+              <li><span class="stato stato--visto">Minimo visto</span> Switch e Xbox: in sconto al prezzo più basso visto finora</li>
               <li><span class="stato stato--vicino">Vicino al minimo</span> entro il 10% dal minimo</li>
               <li><span class="stato stato--sconto">In offerta</span> scontato, ma si è visto di meglio</li>
               <li><span class="stato stato--pieno">Prezzo pieno</span> meglio aspettare</li>
@@ -446,7 +453,7 @@
   <footer class="footer">
     <div class="container footer__inner">
       <span>Prezzi giochi<span class="cursore">_</span> · progetto personale</span>
-      <span>Dati: <a href="https://store.steampowered.com/" rel="noopener">Steam</a>, <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a>, <a href="https://www.cheapshark.com/" rel="noopener">CheapShark</a>, <a href="https://gg.deals/" rel="noopener">GG.deals</a> (key shop), <a href="https://www.nintendo.com/it-it/" rel="noopener">Nintendo eShop</a>, <a href="https://store.epicgames.com/it/free-games" rel="noopener">Epic Games Store</a>. Giochi regalati: <a href="https://www.gamerpower.com/" rel="noopener">GamerPower</a>, <a href="https://github.com/eikowagenknecht/lootscraper" rel="noopener">LootScraper</a> (Amazon Prime). Non affiliato.</span>
+      <span>Dati: <a href="https://store.steampowered.com/" rel="noopener">Steam</a>, <a href="https://isthereanydeal.com/" rel="noopener">IsThereAnyDeal</a>, <a href="https://www.cheapshark.com/" rel="noopener">CheapShark</a>, <a href="https://gg.deals/" rel="noopener">GG.deals</a> (key shop), <a href="https://www.nintendo.com/it-it/" rel="noopener">Nintendo eShop</a>, <a href="https://www.xbox.com/it-IT/games/browse" rel="noopener">Xbox Store</a>, <a href="https://store.epicgames.com/it/free-games" rel="noopener">Epic Games Store</a>. Giochi regalati: <a href="https://www.gamerpower.com/" rel="noopener">GamerPower</a>, <a href="https://github.com/eikowagenknecht/lootscraper" rel="noopener">LootScraper</a> (Amazon Prime). Non affiliato.</span>
     </div>
   </footer>
 

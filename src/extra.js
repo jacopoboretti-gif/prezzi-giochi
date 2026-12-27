@@ -2,7 +2,7 @@
 // Cambiano poco: si aggiornano quando qualcuno apre la pagina, dopo la risposta (ctx.waitUntil),
 // pochi giochi per volta. Il giro programmato resta libero per i prezzi e gli avvisi.
 // Al massimo circa 25 richieste per esecuzione (limite del piano gratuito: 50).
-import { abbonamentiItad, bundleItad, linguaSteamDi, lingueSwitch } from './fonti.js';
+import { abbonamentiItad, abbonamentiXbox, bundleItad, linguaSteamDi, lingueSwitch } from './fonti.js';
 
 const PRENOTA_PER = 10 * 60 * 1000;      // due pagine aperte insieme non rifanno lo stesso lavoro
 const LINGUE_PER_GIRO = 8;               // Steam: una richiesta per gioco
@@ -26,7 +26,7 @@ export async function arricchisci(env) {
   const db = env.DB;
   const limiteBundle = new Date(Date.now() - BUNDLE_OGNI * 86_400_000).toISOString().slice(0, 10);
   const abb = await db.prepare("SELECT valore FROM meta WHERE chiave = 'abbonamenti_preso'").first();
-  const abbonamentiVecchi = env.ITAD_KEY && (!abb || Date.now() - +abb.valore > ABBONAMENTI_OGNI);
+  const abbonamentiVecchi = (!abb || Date.now() - +abb.valore > ABBONAMENTI_OGNI);
   const { results: giochi } = await db.prepare(
     `SELECT id, piattaforma, codice, itad_id, lingua, bundle_preso FROM giochi
      WHERE id IN (SELECT DISTINCT gioco_id FROM seguiti)`,
@@ -56,7 +56,17 @@ export async function arricchisci(env) {
   }
   // Abbonamenti: una richiesta per tutti i giochi PC
   if (abbonamentiVecchi) {
-    const conId = giochi.filter((g) => g.piattaforma === 'steam' && g.itad_id);
+    const conId = env.ITAD_KEY ? giochi.filter((g) => g.piattaforma === 'steam' && g.itad_id) : [];
+    const xbox = giochi.filter((g) => g.piattaforma === 'xbox');
+    if (xbox.length) {
+      try {
+        const di = await abbonamentiXbox();
+        for (const g of xbox) {
+          const ab = di(g.codice);
+          scritture.push(db.prepare('UPDATE giochi SET abbonamenti = ? WHERE id = ?').bind(ab.length ? JSON.stringify(ab) : null, g.id));
+        }
+      } catch (e) { console.log('Game Pass non letto', e.message); }
+    }
     try {
       const a = conId.length ? await abbonamentiItad(env.ITAD_KEY, conId.map((g) => g.itad_id)) : {};
       for (const g of conId) {

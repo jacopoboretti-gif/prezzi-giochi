@@ -20,6 +20,15 @@ const dataLunga = (iso) => new Date(iso).toLocaleDateString('it-IT', { day: 'num
 const NOMI_STATO = { minimo: 'Minimo storico', visto: 'Minimo visto', vicino: 'Vicino al minimo', sconto: 'In offerta', pieno: 'Prezzo pieno', attesa: 'In attesa' };
 const CHIAVE = 'prezzi-giochi:link';
 
+// Nomi per piattaforma: etichetta corta e negozio.
+const NEGOZI = { steam: 'Steam', switch: 'eShop', xbox: 'Xbox Store' };
+const SUL = { steam: 'su Steam', switch: "sull'eShop", xbox: "sull'Xbox Store" };
+function nomePiattaforma(g) {
+  if (g.piattaforma === 'switch') return g.sistema === 'Nintendo Switch 2' ? 'Switch 2' : 'Switch';
+  if (g.piattaforma === 'xbox') return g.sistema === 'Xbox Series X|S' ? 'Xbox Series' : 'Xbox';
+  return 'PC';
+}
+
 let dati = { giochi: [] };
 let filtro = 'tutti';
 
@@ -202,8 +211,8 @@ function grafico(storico, dove) {
 
 function card(g) {
   const n = $('#t-gioco').content.firstElementChild.cloneNode(true);
-  const sw = g.piattaforma === 'switch';
-  const dove = sw ? 'eShop' : 'Steam';
+  const sw = g.piattaforma === 'switch', xb = g.piattaforma === 'xbox', pcSteam = g.piattaforma === 'steam';
+  const dove = NEGOZI[g.piattaforma];
   n.dataset.stato = g.stato;
   n.dataset.piattaforma = g.piattaforma;
 
@@ -213,7 +222,7 @@ function card(g) {
   const st = $('.gioco__stato', n);
   st.textContent = NOMI_STATO[g.stato] || g.stato;
   st.classList.add('stato--' + g.stato);
-  $('.gioco__sistema', n).textContent = sw ? (g.sistema === 'Nintendo Switch 2' ? 'Switch 2' : 'Switch') : 'PC';
+  $('.gioco__sistema', n).textContent = nomePiattaforma(g);
   const link = $('.gioco__link', n);
   if (g.link) link.href = g.link; else link.removeAttribute('href');
   link.textContent = g.titolo;
@@ -221,19 +230,19 @@ function card(g) {
   // Etichette: multigiocatore e amici che vogliono lo stesso gioco
   const chips = $('.gioco__chips', n);
   if (g.voto != null) {
-    const pc = g.piattaforma === 'switch' ? ' (PC)' : '';
+    const pc = pcSteam ? '' : ' (PC)';
     chips.append(el('li', { class: 'chip chip--voto', title: `Metascore di Metacritic${pc ? ' della versione PC con lo stesso titolo' : ''}`, text: `Metacritic ${g.voto}${pc}` }));
   }
   const lingua = {
     audio: ['Audio in italiano', 'Steam: italiano con supporto audio completo, come lo dichiara lo sviluppatore'],
     testi: ['Testi in italiano', 'Steam: interfaccia e sottotitoli in italiano, audio in altre lingue'],
-    si: ['In italiano', "Nintendo: l'italiano è fra le lingue del gioco (non dice se testi o audio)"],
+    si: ['In italiano', xb ? "Xbox: l'italiano è fra le lingue del gioco (non dice se testi o audio)" : "Nintendo: l'italiano è fra le lingue del gioco (non dice se testi o audio)"],
     no: ['Niente italiano', sw ? "Nintendo: l'italiano non è fra le lingue del gioco" : "Steam: l'italiano non è fra le lingue del gioco"],
   }[g.lingua];
   if (lingua) chips.append(el('li', { class: 'chip ' + (g.lingua === 'no' ? 'chip--spento' : 'chip--lingua'), title: lingua[1], text: lingua[0] }));
   if (g.gruppo?.multi) chips.append(el('li', { class: 'chip' + (g.gruppo.coop ? ' chip--coop' : ''), text: g.gruppo.etichetta }));
   for (const a of new Set((g.abbonamenti || []).map((x) => x.nome))) {
-    chips.append(el('li', { class: 'chip chip--abbonamento', title: 'Incluso in questo abbonamento (fonte: IsThereAnyDeal)', text: `In ${a}` }));
+    chips.append(el('li', { class: 'chip chip--abbonamento', title: `Incluso in questo abbonamento (fonte: ${xb ? 'catalogo Game Pass' : 'IsThereAnyDeal'})`, text: `In ${a}` }));
   }
   if (g.bundle?.attivo && /^https:\/\//.test(g.bundle.attivo.link || '')) {
     const b = g.bundle.attivo;
@@ -241,7 +250,7 @@ function card(g) {
       el('a', { href: b.link, target: '_blank', rel: 'noopener', title: `${b.titolo}${b.negozio ? ' · ' + b.negozio : ''} (pagina su IsThereAnyDeal)`, text: `📦 In bundle a ${eur.format(b.prezzo)}` })));
   }
   if (g.rialzo && Date.now() - Date.parse(g.rialzo.data) < 60 * 86_400_000) {
-    chips.append(el('li', { class: 'chip chip--rialzo', title: `Prezzo pieno ${sw ? "sull'eShop" : 'su Steam'} da ${eur.format(g.rialzo.da)} a ${eur.format(g.rialzo.a)}`, text: `📈 Prezzo alzato il ${dataBreve(g.rialzo.data)}` }));
+    chips.append(el('li', { class: 'chip chip--rialzo', title: `Prezzo pieno ${SUL[g.piattaforma]} da ${eur.format(g.rialzo.da)} a ${eur.format(g.rialzo.a)}`, text: `📈 Prezzo alzato il ${dataBreve(g.rialzo.data)}` }));
   }
   if (g.amici?.length) chips.append(el('li', { class: 'chip chip--amici', text: `👥 anche ${g.amici.join(', ')}` }));
   if (g.amici_hanno?.length) chips.append(el('li', { class: 'chip chip--ha', text: `✓ ce l'ha ${g.amici_hanno.join(', ')}` }));
@@ -284,9 +293,9 @@ function card(g) {
       $('.prezzo__pieno', n).textContent = eur.format(ng.pieno);
       $('.prezzo__sconto', n).textContent = `-${ng.sconto}%`;
     }
-    $('.gioco__fonte', n).textContent = sw
-      ? (ng.fine ? `su eShop Italia · sconto fino al ${dataBreve(ng.fine)}` : 'su eShop Italia')
-      : 'su Steam Italia';
+    // Xbox: se il catalogo non risponde da più di un giorno, si dice di quando è il prezzo.
+    const fermo = xb && g.aggiornato && Date.now() - Date.parse(g.aggiornato + 'Z') > 26 * 36e5;
+    $('.gioco__fonte', n).textContent = [`su ${dove} Italia`, ng.fine ? `sconto fino al ${dataBreve(ng.fine)}` : '', fermo ? `prezzo del ${dataBreve(g.aggiornato + 'Z')}` : ''].filter(Boolean).join(' · ');
   } else {
     pr.textContent = g.stato === 'attesa' ? 'Prezzi in arrivo…' : `Non in vendita su ${dove} o gratis`;
     pr.classList.add('prezzo--assente');
@@ -305,7 +314,7 @@ function card(g) {
     if (b.sconto > 0) $('.offerta__sconto', off).textContent = `-${b.sconto}%`;
     off.setAttribute('aria-label', `Migliore offerta: ${usd(b.prezzo)} su ${b.negozio}${b.sconto > 0 ? ', sconto ' + b.sconto + '%' : ''} (si apre il negozio)`);
   } else {
-    off.replaceWith(sw || g.cheapshark ? '' : el('p', { class: 'nota', text: 'Offerte degli altri negozi e minimo storico: in arrivo col prossimo controllo (9:00 o 19:30).' }));
+    off.replaceWith(!pcSteam || g.cheapshark ? '' : el('p', { class: 'nota', text: 'Offerte degli altri negozi e minimo storico: in arrivo col prossimo controllo (9:00 o 19:30).' }));
   }
 
   if (atl) {
@@ -321,7 +330,7 @@ function card(g) {
 
   // Key shop (GG.deals): riga a parte, fuori dal verdetto. Solo se la lista l'ha accesa.
   const ks = $('.chiavi', n);
-  if (!sw && dati.lista?.keyshop) {
+  if (pcSteam && dati.lista?.keyshop) {
     const k = g.keyshop, kp = $('.chiavi__prezzo', ks);
     if (k && /^https:\/\/gg\.deals\//.test(k.link || '')) {
       kp.href = k.link;
@@ -346,7 +355,7 @@ function card(g) {
     $('.distanza__testo', dist).textContent = manca <= 0.01
       ? 'Offerta migliore = minimo storico'
       : `${usd(manca)} sopra il minimo storico (${Math.round((manca / atl.prezzo) * 100)}%)`;
-  } else if (sw && ng && mv && ng.pieno > mv.prezzo) {
+  } else if (!pcSteam && ng && mv && ng.pieno > mv.prezzo) {
     const quota = Math.max(0, Math.min(1, (ng.prezzo - mv.prezzo) / (ng.pieno - mv.prezzo)));
     $('.distanza__riempi', dist).style.setProperty('--quota', Math.max(2, quota * 100) + '%');
     const manca = ng.prezzo - mv.prezzo;
@@ -357,10 +366,12 @@ function card(g) {
 
   $('.andamento', n).replaceWith(grafico(g.storico || [], dove));
 
-  // Lo stesso gioco sull'altra piattaforma
-  const gem = $('.gemello', n), gm = g.gemello;
-  if (gm) {
-    const altro = gm.piattaforma === 'switch' ? (gm.sistema === 'Nintendo Switch 2' ? 'Switch 2' : 'Switch') : 'PC';
+  // Lo stesso gioco sulle altre piattaforme: una riga per ognuna
+  const modelloGem = $('.gemello', n);
+  for (const gm of g.gemelli || []) {
+    const gem = modelloGem.cloneNode(true);
+    modelloGem.before(gem);
+    const altro = nomePiattaforma(gm);
     const gl = $('.gemello__link', gem);
     if (gm.link) gl.href = gm.link; else gl.removeAttribute('href');
     $('.gemello__dove', gem).textContent = `Anche su ${altro}:`;
@@ -370,9 +381,9 @@ function card(g) {
     gl.setAttribute('aria-label', `${gm.titolo} su ${altro}: ${gp ? eur.format(gp.prezzo) : 'prezzo non disponibile'} (si apre il negozio)`);
     if (gp && ng) {
       // Per il PC vale l'offerta migliore in euro (IsThereAnyDeal), non solo Steam
-      const quiPrezzo = !sw && cs.valuta === 'EUR' && b ? Math.min(b.prezzo, ng.prezzo) : ng.prezzo;
+      const quiPrezzo = pcSteam && cs.valuta === 'EUR' && b ? Math.min(b.prezzo, ng.prezzo) : ng.prezzo;
       const diff = Math.round((quiPrezzo - gp.prezzo) * 100) / 100;
-      const qui = sw ? 'Switch' : 'PC';
+      const qui = nomePiattaforma(g);
       $('.gemello__confronto', gem).textContent = Math.abs(diff) < 0.5 ? 'Stesso prezzo'
         : diff > 0 ? `Conviene ${altro}: ${eur.format(diff)} in meno` : `Conviene ${qui}: ${eur.format(-diff)} in meno`;
       gem.dataset.conviene = diff >= 0.5 ? 'altro' : diff <= -0.5 ? 'qui' : 'pari';
@@ -381,12 +392,13 @@ function card(g) {
     no.setAttribute('aria-label', `${gm.titolo} su ${altro} non è lo stesso gioco: nascondi`);
     no.addEventListener('click', async () => {
       try {
-        dati = await api(`/api/giochi/${g.id}`, { method: 'PATCH', body: JSON.stringify({ gemello_no: true }) });
+        dati = await api(`/api/giochi/${g.id}`, { method: 'PATCH', body: JSON.stringify({ [gm.posto === 2 ? 'gemello2_no' : 'gemello_no']: true }) });
         avviso(`Abbinamento nascosto per ${g.titolo}`);
         disegna();
       } catch (err) { avviso(err.message, true); }
     });
-  } else gem.remove();
+  }
+  modelloGem.remove();
 
   // Switch: la copia fisica nei negozi spesso costa meno dell'eShop.
   // Solo link di ricerca ai comparatori (nessun prezzo copiato dai loro siti).
@@ -439,14 +451,14 @@ function card(g) {
     f.il.value = oggiRoma();
     f.il.max = oggiRoma();
     f.il.min = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
-    if (sw) $('.acquisto__dove', f).remove();
+    if (!pcSteam) $('.acquisto__dove', f).remove();
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
         dati = await api(`/api/giochi/${g.id}`, { method: 'PATCH', body: JSON.stringify({
-          comprato: { prezzo: +f.prezzo.value, il: f.il.value, dove: sw ? 'eshop' : f.dove.value },
+          comprato: { prezzo: +f.prezzo.value, il: f.il.value, dove: sw ? 'eshop' : xb ? 'xbox' : f.dove.value },
         }) });
-        avviso(sw ? `${g.titolo} segnato come comprato` : `${g.titolo} segnato come comprato: per 14 giorni ti avviso se su Steam scende`);
+        avviso(sw ? `${g.titolo} segnato come comprato` : `${g.titolo} segnato come comprato: per 14 giorni ti avviso se ${xb ? "sull'Xbox Store" : 'su Steam'} scende`);
         disegna();
       } catch (err) { avviso(err.message, true); }
     });
@@ -480,7 +492,7 @@ function card(g) {
 // ── RIGA CORTA DELLA LISTA: tocca per aprire il dettaglio ────
 function prezzoMigliore(g) {
   const ng = g.negozio, cs = g.cheapshark || {}, b = cs.migliore;
-  if (g.piattaforma === 'switch') return ng ? { prezzo: eur.format(ng.prezzo), sconto: ng.sconto, negozio: null, fine: ng.fine } : null;
+  if (g.piattaforma !== 'steam') return ng ? { prezzo: eur.format(ng.prezzo), sconto: ng.sconto, negozio: null, fine: ng.fine } : null;
   if (b && cs.valuta === 'EUR' && (!ng || b.prezzo < ng.prezzo)) return { prezzo: eur.format(b.prezzo), sconto: b.sconto, negozio: b.negozio };
   if (ng) return { prezzo: eur.format(ng.prezzo), sconto: ng.sconto, negozio: 'Steam' };
   if (b) return { prezzo: dollari(b.prezzo), sconto: b.sconto, negozio: b.negozio };
@@ -488,8 +500,7 @@ function prezzoMigliore(g) {
 }
 
 function rigaLista(g) {
-  const sw = g.piattaforma === 'switch';
-  const sistema = sw ? (g.sistema === 'Nintendo Switch 2' ? 'Switch 2' : 'Switch') : 'PC';
+  const sistema = nomePiattaforma(g);
   const pm = prezzoMigliore(g);
   const fine = pm?.fine ? ` fino al ${new Date(pm.fine).toLocaleDateString('it-IT', { day: 'numeric', month: 'numeric' })}` : '';
   const meta = [sistema, pm ? (pm.sconto > 0 ? `−${pm.sconto}%${fine}` : 'prezzo pieno') : null, pm?.negozio].filter(Boolean).join(' · ');
@@ -571,8 +582,9 @@ function passaFiltro(g, f) {
   return f === 'tutti'
     || (f === 'compra' && g.verdetto?.azione === 'compra')
     || (f === 'comprati' && !!g.comprato)
-    || (f === 'pc' && g.piattaforma !== 'switch')
+    || (f === 'pc' && g.piattaforma === 'steam')
     || (f === 'switch' && g.piattaforma === 'switch')
+    || (f === 'xbox' && g.piattaforma === 'xbox')
     || (f === 'italiano' && ['audio', 'testi', 'si'].includes(g.lingua))
     || (f === 'minimo' && ['minimo', 'visto', 'vicino'].includes(g.stato))
     || (f === 'sconto' && g.stato !== 'pieno' && g.stato !== 'attesa')
@@ -600,7 +612,7 @@ function disegna() {
   if (!tutti.length) {
     griglia.append(el('div', { class: 'vuoto' },
       el('strong', { text: 'La lista è vuota' }),
-      'Tocca Aggiungi qui sotto, cerca un gioco per PC o per Switch e seguilo: da quel momento il prezzo si controlla due volte al giorno.'));
+      'Tocca Aggiungi qui sotto, cerca un gioco per PC, Switch o Xbox e seguilo: da quel momento il prezzo si controlla due volte al giorno.'));
   } else if (!visibili.length) {
     griglia.append(el('div', { class: 'vuoto', text: 'Nessun gioco con questo filtro, per ora.' }));
   }
@@ -622,7 +634,7 @@ async function cerca(e) {
   const lista = $('#risultati');
   if (q.length < 2) return;
   const p = piattaformaScelta();
-  const nomeNegozio = p === 'switch' ? 'Nintendo eShop' : 'Steam';
+  const nomeNegozio = { switch: 'Nintendo eShop', xbox: 'Xbox Store' }[p] || 'Steam';
   esito.classList.remove('nota--errore');
   esito.textContent = `Cerco su ${nomeNegozio}…`;
   try {
@@ -669,7 +681,7 @@ async function segui(r, btn, li, esito = '#cerca-esito') {
 
 // ── PIANO ACQUISTI ───────────────────────────────────────────
 function rigaPiano(x) {
-  const piatt = x.piattaforma === 'switch' ? 'Switch' : 'PC';
+  const piatt = nomePiattaforma(x);
   const extra = [x.priorita ? '★ priorità' : null, x.amici?.length ? `👥 con ${x.amici.join(', ')}` : null, x.motivo].filter(Boolean).join(' · ');
   return el('li', { class: 'riga-amico riga-piano' },
     x.immagine ? el('img', { src: x.immagine, alt: '', loading: 'lazy', width: '92', height: '43' }) : el('span', { class: 'riga-amico__vuota' }),
@@ -716,8 +728,8 @@ function disegnaPiano() {
   if (pn.quando_scende.length) {
     parti.push(el('article', { class: 'tappa tappa--attesa' },
       el('header', { class: 'tappa__testa' },
-        el('h3', { class: 'tappa__titolo', text: 'Switch: quando scende' }),
-        el('span', { class: 'tappa__quando', text: 'Nintendo non annuncia i saldi: ti avviso io' })),
+        el('h3', { class: 'tappa__titolo', text: 'Console: quando scende' }),
+        el('span', { class: 'tappa__quando', text: 'Nintendo e Xbox non annunciano i saldi: ti avviso io' })),
       el('ul', { class: 'righe-amico' }, ...pn.quando_scende.map(rigaPiano))));
   }
   if (pn.fuori.length) {
@@ -902,14 +914,13 @@ function disegnaClassifica() {
 
 // ── AMICI: RADAR CO-OP ───────────────────────────────────────
 function rigaGioco(g, extra) {
-  const sw = g.piattaforma === 'switch';
-  const piatt = sw ? (g.sistema === 'Nintendo Switch 2' ? 'Switch 2' : 'Switch') : 'PC';
+  const piatt = nomePiattaforma(g);
   const prezzo = g.negozio ? eur.format(g.negozio.prezzo) + (g.negozio.sconto > 0 ? ` (-${g.negozio.sconto}%)` : '') : '—';
   const titolo = g.link ? el('a', { href: g.link, target: '_blank', rel: 'noopener', text: g.titolo }) : el('span', { text: g.titolo });
   const li = el('li', { class: 'riga-amico' },
     g.immagine ? el('img', { src: g.immagine, alt: '', loading: 'lazy', width: '92', height: '43' }) : el('span', { class: 'riga-amico__vuota' }),
     el('span', { class: 'riga-amico__nome' }, titolo,
-      el('span', { class: 'riga-amico__info', text: [piatt, g.gruppo?.multi ? g.gruppo.etichetta : null, `${prezzo} su ${sw ? 'eShop' : 'Steam'}`].filter(Boolean).join(' · ') })),
+      el('span', { class: 'riga-amico__info', text: [piatt, g.gruppo?.multi ? g.gruppo.etichetta : null, `${prezzo} su ${NEGOZI[g.piattaforma]}`].filter(Boolean).join(' · ') })),
     extra);
   return li;
 }
@@ -993,7 +1004,7 @@ async function apriInvito(codice) {
   const testo = $('#invito-testo');
   try {
     const inv = await postaInvito('/api/inviti/controlla', { codice });
-    testo.textContent = `${inv.da} ti invita a Prezzi giochi: una lista dei giochi che vuoi, PC e Switch, con i prezzi controllati due volte al giorno, il consiglio «compra o aspetta», i giochi regalati e il radar dei giochi da fare insieme. Scegli il nome e crei la tua lista: sarà già collegata a quella di ${inv.da}.`;
+    testo.textContent = `${inv.da} ti invita a Prezzi giochi: una lista dei giochi che vuoi, PC, Switch e Xbox, con i prezzi controllati due volte al giorno, il consiglio «compra o aspetta», i giochi regalati e il radar dei giochi da fare insieme. Scegli il nome e crei la tua lista: sarà già collegata a quella di ${inv.da}.`;
     $('#invito-form').hidden = false;
     if (inv.per) $('#invito-nome').value = inv.per;
     $('#invito-gia').hidden = !localStorage.getItem(CHIAVE);
@@ -1122,7 +1133,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   addEventListener('popstate', () => { if (dlg.open) chiudiDialogo(); });
   $('#cerca').addEventListener('submit', cerca);
   $$('input[name="piattaforma"]').forEach((r) => r.addEventListener('change', () => {
-    $('#cerca-q').placeholder = r.value === 'switch' ? 'es. Mario Kart World' : 'es. Hollow Knight Silksong';
+    $('#cerca-q').placeholder = { switch: 'es. Mario Kart World', xbox: 'es. Forza Horizon 5' }[r.value] || 'es. Hollow Knight Silksong';
     if ($('#cerca-q').value.trim().length >= 2) cerca();
   }));
   $('#aggiorna').addEventListener('click', aggiornaTutto);

@@ -1,4 +1,4 @@
-// Fonti dei prezzi e delle schede: Steam Italia e Nintendo eShop Italia (nessuna chiave).
+// Fonti dei prezzi e delle schede: Steam, Nintendo eShop e Xbox Italia (nessuna chiave).
 // CheapShark non sta qui: lo interroga GitHub Actions (strumenti/cheapshark.mjs).
 
 export const UA = 'PrezziGiochi/1.0 (+https://github.com)';
@@ -175,6 +175,105 @@ export async function cercaSwitch(q) {
   })).filter((x) => x.codice);
 }
 
+// ── Xbox ───────────────────────────────────────────────────────────────
+// Catalogo del Microsoft Store (lo stesso che usa la console), mercato italiano, nessuna chiave.
+// Non è un'API documentata per i prezzi: se cambia o non risponde, chi la usa tiene gli ultimi dati.
+const MS = 'https://displaycatalog.mp.microsoft.com/v7.0';
+export const XBOX_VALIDO = /^[A-Z0-9]{12}$/;
+const linkXbox = (id) => `https://www.xbox.com/it-IT/games/store/x/${id}`;
+const nuovaCV = () => `${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}.1`;
+const prodottiXbox = async (ids, modello = '&fieldsTemplate=StoreSDK') =>
+  (await scarica(`${MS}/products?market=IT&languages=it-IT&MS-CV=${nuovaCV()}&bigIds=${ids.join(',')}${modello}`))?.Products || [];
+
+// Il prezzo che paga chiunque: si scartano le offerte riservate (RemediationRequired: abbonati Game Pass,
+// possessori di altri giochi) e le versioni solo per PC Windows. null = gratis, non in vendita o solo PC.
+function prezzoXbox(p) {
+  let migliore = null;
+  for (const s of p.DisplaySkuAvailabilities || []) {
+    for (const a of s.Availabilities || []) {
+      const pr = a.OrderManagementData?.Price;
+      const dove = a.Conditions?.ClientConditions?.AllowedPlatforms;
+      if (!a.Actions?.includes('Purchase') || a.RemediationRequired || pr?.CurrencyCode !== 'EUR' || !(pr.ListPrice > 0)) continue;
+      if (dove?.length && !dove.some((x) => x.PlatformName === 'Windows.Xbox')) continue;
+      if (migliore && migliore.prezzo <= pr.ListPrice) continue;
+      const pieno = Math.max(pr.MSRP || 0, pr.ListPrice), sconto = Math.round((1 - pr.ListPrice / pieno) * 100);
+      migliore = { prezzo: pr.ListPrice, pieno, sconto, fine: sconto > 0 ? a.Conditions?.EndDate || null : null };
+    }
+  }
+  return migliore;
+}
+
+/** id prodotto → { prezzo, pieno, sconto, fine } o null. */
+export async function prezziXbox(ids) {
+  const fuori = {};
+  for (const lotto of aLotti([...new Set(ids)], 20)) {
+    for (const p of await prodottiXbox(lotto)) fuori[p.ProductId] = prezzoXbox(p);
+  }
+  return fuori;
+}
+
+function immagineXbox(p) {
+  const im = p.LocalizedProperties?.[0]?.Images || [];
+  const i = ['TitledHeroArt', 'SuperHeroArt', 'BoxArt', 'Poster'].map((t) => im.find((x) => x.ImagePurpose === t)).find(Boolean);
+  return i?.Uri ? `${i.Uri.replace(/^(https?:)?\/\//, 'https://')}?w=460&h=215&mode=crop&q=80` : null;
+}
+
+// Giochi trovati nel negozio col loro prezzo (due richieste).
+async function trovaXbox(q) {
+  const d = await scarica(`${MS}/productFamilies/autosuggest?market=IT&languages=it-IT&productFamilyNames=Games&platformdependencyname=Windows.Xbox&query=${encodeURIComponent(q)}`);
+  const ids = (d?.Results || []).flatMap((r) => r.Products || []).filter((p) => p.Type === 'Game' && XBOX_VALIDO.test(p.ProductId)).map((p) => p.ProductId);
+  if (!ids.length) return [];
+  const perId = new Map((await prodottiXbox(ids.slice(0, 12))).map((p) => [p.ProductId, p]));
+  return ids.map((i) => perId.get(i)).filter(Boolean).map((p) => ({ p, titolo: p.LocalizedProperties?.[0]?.ProductTitle || '', prezzo: prezzoXbox(p) }));
+}
+
+export async function cercaXbox(q) {
+  return (await trovaXbox(q)).map(({ p, titolo, prezzo }) => ({
+    piattaforma: 'xbox', codice: p.ProductId, titolo, sistema: 'Xbox', immagine: immagineXbox(p),
+    prezzo: prezzo?.prezzo ?? null, pieno: prezzo?.pieno ?? null,
+  }));
+}
+
+function gruppoXbox(attributi) {
+  const a = new Map((attributi || []).map((x) => [x.Name, x]));
+  const coopOnline = a.has('XblOnlineCoop'), coopLocale = a.has('XblLocalCoop');
+  const online = coopOnline || a.has('XblOnlineMultiPlayer'), locale = coopLocale || a.has('XblLocalMultiPlayer') || a.has('SharedSplitScreen');
+  if (!online && !locale) return { multi: false };
+  if (coopOnline || coopLocale) return { multi: true, coop: true, etichetta: coopOnline && coopLocale ? 'Co-op online e locale' : coopOnline ? 'Co-op online' : 'Co-op locale' };
+  return { multi: true, coop: false, etichetta: `Multigiocatore ${online && locale ? 'online e locale' : online ? 'online' : 'locale'}` };
+}
+
+async function schedaXbox(codice) {
+  if (!XBOX_VALIDO.test(codice)) return null;
+  const [p] = await prodottiXbox([codice], '');
+  if (p?.ProductType !== 'Game') return null;
+  const gen = p.Properties?.XboxConsoleGenCompatible || [];
+  // Le lingue stanno nei file del gioco e per alcuni (EA, Halo) mancano: si dice solo quando l'italiano c'è.
+  const italiano = (p.DisplaySkuAvailabilities || []).some((s) => (s.Sku?.Properties?.Packages || []).some((k) => (k.Languages || []).some((l) => /^it\b/i.test(l))));
+  return {
+    titolo: p.LocalizedProperties[0].ProductTitle, link: linkXbox(codice), immagine: immagineXbox(p),
+    sistema: gen.includes('ConsoleGen9') && !gen.includes('ConsoleGen8') ? 'Xbox Series X|S' : 'Xbox',
+    gruppo: gruppoXbox(p.Properties?.Attributes), lingua: italiano ? 'si' : '',
+  };
+}
+
+// Elenchi pubblici del sito Game Pass, mercato italiano (letti il 27/12/2026).
+const GAME_PASS = { console: 'f6f1f99f-9b49-4ccd-b3bf-4d9767a77f5e', essential: '34031711-5a70-4196-bab7-45757dc2294e', ea: 'b8900d09-a491-44cc-916e-32b5acae621b' };
+
+/** Funzione id prodotto → [{ nome, esce }] degli abbonamenti Xbox che includono il gioco (tre richieste). */
+export async function abbonamentiXbox() {
+  const [console_, essential, ea] = await Promise.all(Object.values(GAME_PASS).map(async (id) => {
+    const r = await scarica(`https://catalog.gamepass.com/sigls/v2?id=${id}&language=it-it&market=IT`);
+    const ids = new Set((r || []).map((x) => x.id).filter(Boolean));
+    if (!ids.size) throw new Error('elenco Game Pass vuoto');
+    return ids;
+  }));
+  return (id) => [
+    essential.has(id) ? 'Game Pass (anche Essential)' : console_.has(id) ? 'Game Pass (non Essential)' : null,
+    ea.has(id) ? 'EA Play' : null,
+  ].filter(Boolean).map((nome) => ({ nome, esce: null }));
+}
+
 // ── Scheda di un gioco: presa dalla fonte, mai dal browser ─────────────
 export async function scheda(piattaforma, codice) {
   if (piattaforma === 'steam') {
@@ -190,6 +289,7 @@ export async function scheda(piattaforma, codice) {
       lingua: linguaSteam(v.data.supported_languages) || 'no',
     };
   }
+  if (piattaforma === 'xbox') return schedaXbox(codice);
   if (!NSUID_VALIDO.test(codice)) return null;
   const [x] = await solr('*', `nsuid_txt:${codice}`, 1);
   if (!x) return null;
@@ -208,15 +308,23 @@ export function normalizza(t) {
   return String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
     .replace(/[™®©]/g, '')
     .replace(/\b(nintendo switch 2 edition|nintendo switch edition|for nintendo switch|switch edition)\b/g, ' ')
+    .replace(/\b(versione digitale|edizione standard|standard edition|(for |per )?xbox (one|series x ?[|&e/] ?s))\b/g, ' ')
     .replace(/&/g, ' and ')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 }
 
-export async function cercaGemello(g) {
+/** Cerca g sulla piattaforma "dove" (steam, switch o xbox). Al massimo due richieste. */
+export async function cercaGemello(g, dove) {
   const chiave = normalizza(g.titolo);
   if (!chiave) return null;
-  if (g.piattaforma === 'steam') {
+  if (dove === 'xbox') {
+    // Più prodotti con lo stesso nome (es. la parte gratuita di Halo Infinite): vale quello in vendita, al prezzo pieno più alto.
+    const x = (await trovaXbox(g.titolo.replace(/[™®©]/g, ''))).filter((r) => r.prezzo && normalizza(r.titolo) === chiave)
+      .sort((a, b) => b.prezzo.pieno - a.prezzo.pieno)[0];
+    return x ? { piattaforma: 'xbox', codice: x.p.ProductId, titolo: x.titolo, sistema: 'Xbox', link: linkXbox(x.p.ProductId) } : null;
+  }
+  if (dove === 'switch') {
     const docs = await solr(pulisciSolr(g.titolo) || '*', FQ_SWITCH, 15);
     const uguali = docs.filter((d) => normalizza(d.title) === chiave
       && !/switch 2 edition/i.test(d.title));   // i "Switch 2 Edition" sono spesso pacchetti di aggiornamento

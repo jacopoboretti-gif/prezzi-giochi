@@ -10,6 +10,9 @@ Una lista dei giochi da comprare che controlla i prezzi da sola, due volte al gi
 - **Nintendo Switch e Switch 2**: prezzo, sconto e data di fine dello sconto dal Nintendo eShop
   italiano. Per Nintendo non c'è una fonte gratuita del minimo storico: vale il minimo visto
   da quando il gioco è in una lista.
+- **Xbox**: prezzo, sconto e data di fine dello sconto dal catalogo pubblico del Microsoft Store italiano
+  (non documentato: se non risponde restano gli ultimi dati) e presenza nel Game Pass per console. Vale
+  il minimo visto, come per Switch.
 - Storico dei prezzi, prezzo obiettivo per gioco, avvisi Telegram facoltativi.
 - Una lista per persona, ognuna con il suo link segreto. Niente account né password.
 
@@ -19,7 +22,7 @@ Tre cose in più rispetto ai soliti siti di prezzi:
   manca al minimo, scadenza dello sconto Nintendo, prezzo obiettivo e le **date ufficiali dei
   saldi Steam** pubblicate da Valve (`src/calendario.js`: le date future non ancora annunciate
   sono segnate come stimate). Niente previsioni inventate: solo dati verificabili.
-- **PC e Switch nella stessa card.** Se lo stesso gioco esiste anche sull'altra piattaforma, la
+- **PC, Switch e Xbox nella stessa card.** Se lo stesso gioco esiste anche su un'altra piattaforma, la
   card mostra il prezzo dell'altra versione in euro e dove conviene oggi. L'abbinamento vale solo
   per titoli identici; se è sbagliato si nasconde con un clic.
 - **Radar co-op fra amici.** Ogni lista ha un codice amico (`XXXX-XXXX`). Due liste collegate

@@ -494,6 +494,7 @@ input::placeholder { color: var(--text-muted); opacity: 1; }
   padding: 3px 7px; background: rgba(8, 14, 10, 0.88); color: var(--text-primary); border: 1px solid var(--border-forte);
 }
 .gioco[data-piattaforma="switch"] .gioco__sistema { border-color: #e4606d; color: #ffb3ba; }
+.gioco[data-piattaforma="xbox"] .gioco__sistema { border-color: #5fbf5a; color: #c3efbf; }
 
 .gioco__corpo { display: flex; flex-direction: column; gap: 0.7rem; padding: var(--space-sm) var(--space-md) var(--space-md); flex: 1; }
 .gioco__titolo { font-size: 0.95rem; font-weight: 700; line-height: 1.3; }

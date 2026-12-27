@@ -4,7 +4,7 @@
 // saldi con il prezzo stimato; quelli da comprare subito vanno ad "adesso". Prima i giochi con la
 // priorità, poi quelli che vuole anche un amico, poi quelli col risparmio più grande.
 // Se il budget di un mese finisce, il gioco slitta ai saldi successivi.
-// I giochi Switch che non sono in sconto restano in "quando scende": Nintendo non annuncia i saldi.
+// I giochi Switch e Xbox che non sono in sconto restano in "quando scende": le console non annunciano i saldi.
 
 import { SALDI_STEAM } from './calendario.js';
 import { stimaSaldo } from './stima.js';
@@ -20,7 +20,7 @@ const TAPPE_SALDI = 4;
 export function prezzoOggi(g) {
   const s = g.negozio?.prezzo, b = g.cheapshark;
   if (b?.valuta === 'EUR' && b.migliore && (s == null || b.migliore.prezzo < s - 0.005)) return { prezzo: b.migliore.prezzo, negozio: b.migliore.negozio };
-  return s == null ? null : { prezzo: s, negozio: g.piattaforma === 'switch' ? 'eShop' : 'Steam' };
+  return s == null ? null : { prezzo: s, negozio: { switch: 'eShop', xbox: 'Xbox Store' }[g.piattaforma] || 'Steam' };
 }
 
 /** Prezzo che ci si può aspettare ai saldi, con la fonte. Mai più alto del prezzo di oggi. */
@@ -71,8 +71,8 @@ export function piano(giochi, { budget = null, spesoMese = 0, adesso = Date.now(
     const oggiP = prezzoOggi(g);
     const ora = oggiP.prezzo;
     const base = { id: g.id, titolo: g.titolo, immagine: g.immagine, piattaforma: g.piattaforma, prezzo_ora: ora, priorita: !!g.priorita, amici: g.amici || [] };
-    const switchFermo = g.piattaforma === 'switch' && g.verdetto.azione !== 'compra';
-    if (switchFermo) { quandoScende.push({ ...base, prezzo: ora, motivo: g.verdetto.breve }); continue; }
+    const consoleFerma = g.piattaforma !== 'steam' && g.verdetto.azione !== 'compra';
+    if (consoleFerma) { quandoScende.push({ ...base, prezzo: ora, motivo: g.verdetto.breve }); continue; }
 
     // Tappe possibili per questo gioco, in ordine: subito se conviene, altrimenti i saldi.
     const subito = g.verdetto.azione === 'compra' || (inCorso && g.piattaforma === 'steam' && g.verdetto.azione !== 'aspetta');
@@ -89,7 +89,7 @@ export function piano(giochi, { budget = null, spesoMese = 0, adesso = Date.now(
       if (c.prezzo <= resto(c.t.mese) + 0.005) {
         const motivo = c.fonte === 'storico' ? `come ai saldi degli anni scorsi${c.coerente ? '' : ' (stima indicativa)'}`
           : c.fonte === 'minimo' ? 'se torna al minimo storico'
-            : c.t.chiave === 'adesso' ? `${g.verdetto.breve}${oggiP.negozio !== 'Steam' && oggiP.negozio !== 'eShop' ? ` · su ${oggiP.negozio}` : ''}` : 'nessun ribasso previsto';
+            : c.t.chiave === 'adesso' ? `${g.verdetto.breve}${!['Steam', 'eShop', 'Xbox Store'].includes(oggiP.negozio) ? ` · su ${oggiP.negozio}` : ''}` : 'nessun ribasso previsto';
         prendi(c.t, { ...base, prezzo: c.prezzo, stimato: c.fonte !== 'oggi', fonte: c.fonte,
           motivo: slittato ? `${motivo} · spostato: prima non c'era budget` : motivo });
         risparmio += Math.max(0, ora - c.prezzo);
@@ -102,7 +102,7 @@ export function piano(giochi, { budget = null, spesoMese = 0, adesso = Date.now(
       const minimo = Math.min(...candidate.map((c) => c.prezzo), ora);
       fuori.push({ ...base, prezzo: minimo,
         motivo: budget != null && minimo > budget ? `anche al prezzo migliore previsto (${eur(minimo)}) supera da solo il budget di un mese`
-          : g.piattaforma === 'switch' && g.negozio.fine ? `lo sconto finisce il ${fmtGiorno.format(new Date(g.negozio.fine))} e questo mese il budget è finito`
+          : g.piattaforma !== 'steam' && g.negozio.fine ? `lo sconto finisce il ${fmtGiorno.format(new Date(g.negozio.fine))} e questo mese il budget è finito`
             : 'non ci sta nel budget dei prossimi saldi' });
     }
   }

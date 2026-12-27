@@ -102,11 +102,18 @@ function pc(g, saldi) {
   return { azione: 'aspetta', breve: 'Prezzo pieno', motivo: prossimoSaldo(saldi) || 'Nessuno sconto in corso.' };
 }
 
-function nintendo(g) {
+// Console: niente minimo storico né calendario dei saldi, vale il minimo visto da noi.
+const CONSOLE = {
+  switch: { chi: 'Nintendo', sul: "sull'eShop", Sul: "Sull'eShop" },
+  xbox: { chi: 'Microsoft', sul: "sull'Xbox Store", Sul: "Sull'Xbox Store" },
+};
+
+function console_(g) {
+  const c = CONSOLE[g.piattaforma];
   const s = g.negozio, mv = g.minimo_visto;
-  if (!s) return { azione: 'valuta', breve: 'Prezzo non disponibile', motivo: "Non è in vendita sull'eShop italiano, è gratis o non è ancora uscito." };
+  if (!s) return { azione: 'valuta', breve: 'Prezzo non disponibile', motivo: `Non è in vendita ${c.sul} italiano, è gratis o non è ancora uscito.` };
   if (g.obiettivo && s.prezzo <= g.obiettivo) {
-    return { azione: 'compra', breve: 'Sotto il tuo obiettivo', motivo: `Sull'eShop costa ${eur(s.prezzo)}, sotto i ${eur(g.obiettivo)} che avevi scelto.` };
+    return { azione: 'compra', breve: 'Sotto il tuo obiettivo', motivo: `${c.Sul} costa ${eur(s.prezzo)}, sotto i ${eur(g.obiettivo)} che avevi scelto.` };
   }
   const fine = s.fine ? ` Lo sconto finisce ${conArt('il', data(s.fine))}.` : '';
   const giorniStorico = mv ? Math.round((Date.now() - Date.parse(mv.da)) / 86_400_000) : 0;
@@ -114,17 +121,17 @@ function nintendo(g) {
     if (s.sconto >= 50 || giorniStorico >= 60) {
       return { azione: 'compra', breve: s.sconto >= 50 ? `Sconto del ${s.sconto}%` : 'Minimo visto', motivo: `${eur(s.prezzo)} invece di ${eur(s.pieno)}: il prezzo più basso visto finora.${fine}` };
     }
-    return { azione: 'valuta', breve: `Sconto del ${s.sconto}%`, motivo: `Il prezzo più basso visto, ma lo seguiamo solo ${conArt('dal', data(mv.da))}: Nintendo a volte fa sconti più forti.${fine}` };
+    return { azione: 'valuta', breve: `Sconto del ${s.sconto}%`, motivo: `Il prezzo più basso visto, ma lo seguiamo solo ${conArt('dal', data(mv.da))}: ${c.chi} a volte fa sconti più forti.${fine}` };
   }
   if (s.sconto > 0) {
     const prima = mv ? ` ma ${conArt('il', data(mv.data))} costava ${eur(mv.prezzo)}` : '';
     return { azione: 'aspetta', breve: 'Si è visto di meglio', motivo: `Scontato del ${s.sconto}%,${prima}.${fine}` };
   }
   const visto = mv && mv.prezzo < s.prezzo ? ` Il ${data(mv.data)} costava ${eur(mv.prezzo)}.` : '';
-  return { azione: 'aspetta', breve: 'Prezzo pieno', motivo: `Nessuno sconto ora. Nintendo non annuncia le date dei saldi: ti avviso io quando scende.${visto}` };
+  return { azione: 'aspetta', breve: 'Prezzo pieno', motivo: `Nessuno sconto ora. ${c.chi} non annuncia le date dei saldi: ti avviso io quando scende.${visto}` };
 }
 
-/** g: gioco come lo vede la pagina (negozio, cheapshark, stato, minimo_visto, obiettivo, gemello). */
+/** g: gioco come lo vede la pagina (negozio, cheapshark, stato, minimo_visto, obiettivo, gemelli). */
 export function verdetto(g, saldi) {
   // Già comprato: parla il guardiano del rimborso.
   if (g.comprato) {
@@ -148,17 +155,18 @@ export function verdetto(g, saldi) {
       motivo: `${r.negozio} lo regala${finoAl}: lo prendi e resta tuo per sempre.${altroNegozio}${r.preso ? ' L\'hai già preso.' : ''}` };
   }
   if (g.stato === 'attesa') return { azione: 'valuta', breve: 'Prezzi in arrivo', motivo: 'Il primo controllo è in corso.' };
-  const v = g.piattaforma === 'switch' ? nintendo(g) : pc(g, saldi);
+  const v = g.piattaforma === 'steam' ? pc(g, saldi) : console_(g);
   // Co-op: un amico ce l'ha già, quindi la tua copia basta per giocare insieme.
   if (g.gruppo?.multi && g.amici_hanno?.length) {
     v.motivo += ` ${g.amici_hanno.join(' e ')} ce l'ha già: con la tua copia potete giocare insieme subito.`;
   }
-  // Stesso gioco sull'altra piattaforma, molto più economico: lo si dice.
-  const gm = g.gemello, s = g.negozio;
+  // Stesso gioco su un'altra piattaforma, molto più economico: si dice la più conveniente.
+  const s = g.negozio;
+  const gm = (g.gemelli || []).filter((x) => x.negozio).sort((x, y) => x.negozio.prezzo - y.negozio.prezzo)[0];
   const b = g.cheapshark?.valuta === 'EUR' ? g.cheapshark.migliore : null;
   const qui = s ? (b && g.piattaforma === 'steam' ? Math.min(b.prezzo, s.prezzo) : s.prezzo) : null;   // PC: offerta migliore in euro
   if (gm?.negozio && qui != null && qui - gm.negozio.prezzo >= 0.995) {   // 0,995: 14,99 − 13,99 in virgola mobile fa 0,9999…
-    const dove = gm.piattaforma === 'switch' ? 'su Switch' : 'su PC';
+    const dove = { switch: 'su Switch', xbox: 'su Xbox' }[gm.piattaforma] || 'su PC';
     v.motivo += ` ${dove[0].toUpperCase()}${dove.slice(1)} oggi costa ${eur(gm.negozio.prezzo)}, ${eur(qui - gm.negozio.prezzo)} in meno.`;
   }
   rialzo(v, g, saldi);
@@ -171,7 +179,7 @@ function rialzo(v, g, saldi) {
   const r = g.rialzo, s = g.negozio;
   if (!r?.data || !(r.da > 0)) return;
   const fra = giorniDa(r.data);
-  const dove = g.piattaforma === 'switch' ? "sull'eShop" : 'su Steam';
+  const dove = CONSOLE[g.piattaforma]?.sul || 'su Steam';
   if (g.piattaforma === 'steam' && fra < BLOCCO_STEAM) {
     const fine = fineBlocco(r.data);
     const frase = `Il prezzo pieno su Steam è salito ${conArt('il', data(r.data))} da ${eur(r.da)} a ${eur(r.a)}: per le regole di Steam non può andare in sconto prima ${conArt('del', data(fine))}`;
