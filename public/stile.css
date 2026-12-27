@@ -34,6 +34,7 @@
   --on-accent: #06110a;
   --accent-dim: #1d6b40;
   --accent-glow: rgba(62, 224, 127, 0.14);
+  --oro: #ffd166;             /* prezzo con chiave (key shop) */
   --lime: #bde85c;            /* vicino al minimo */
   --menta: #6fd8c6;           /* in sconto */
   --rosso: #ff8a80;           /* togli, errori */
@@ -675,10 +676,33 @@ input::placeholder { color: var(--text-muted); opacity: 1; }
   font-family: var(--font-mono); font-size: 0.64rem; color: var(--text-muted); text-decoration: underline; text-underline-offset: 0.2em;
 }
 .gemello__no:hover { color: var(--rosso); }
-.fisico, .chiavi { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.7rem; font-size: 0.74rem; color: var(--text-secondary); }
-.fisico__link, .chiavi a { color: var(--text-primary); text-underline-offset: 0.2em; }
-.fisico__link::after, .chiavi a::after { content: ' ↗'; color: var(--accent); }
-.fisico__link:hover, .fisico__link:focus-visible, .chiavi a:hover, .chiavi a:focus-visible { color: var(--accent); }
+.fisico { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.7rem; font-size: 0.74rem; color: var(--text-secondary); }
+.fisico__link { color: var(--text-primary); text-underline-offset: 0.2em; }
+.fisico__link::after { content: ' ↗'; color: var(--accent); }
+.fisico__link:hover, .fisico__link:focus-visible { color: var(--accent); }
+
+/* Prezzo con chiave: oro, per distinguerlo a colpo d'occhio dai negozi ufficiali */
+.chiavi { padding: 0.8rem 0.9rem; border: 1px solid var(--border-forte); border-radius: 6px; background: var(--bg-surface); display: grid; gap: 0.35rem; }
+.chiavi.is-conviene { border: 2px solid var(--oro); background: rgba(255, 209, 102, 0.09); }
+.chiavi__etichetta { font-size: 0.8rem; font-weight: 700; color: var(--text-secondary); }
+.chiavi.is-conviene .chiavi__etichetta { color: var(--oro); }
+.chiavi__riga { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.7rem; }
+.chiavi__prezzo { font-family: var(--font-mono); font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.chiavi.is-conviene .chiavi__prezzo { font-size: 1.9rem; line-height: 1.1; color: var(--oro); }
+.chiavi__risparmio { font-size: 0.82rem; font-weight: 700; padding: 3px 9px; border-radius: 4px; background: var(--oro); color: var(--on-accent); }
+.chiavi__risparmio:empty { display: none; }
+.chiavi__confronto { font-size: 0.85rem; color: var(--text-primary); }
+.chiavi__azioni { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.25rem; }
+.chiavi__azioni a {
+  flex: 1 1 auto; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0 0.9rem;
+  border: 1px solid var(--border-forte); border-radius: 4px; font-size: 0.82rem; font-weight: 600; color: var(--text-primary); text-decoration: none;
+}
+.chiavi.is-conviene .chiavi__vai { background: var(--oro); border-color: var(--oro); color: var(--on-accent); }
+.chiavi__azioni a:hover { border-color: var(--oro); }
+.chiavi__azioni a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chiavi__nota { font-size: 0.72rem; color: var(--text-secondary); }
+.riga-gioco__prezzo--chiave { color: var(--oro); font-size: 1.05rem; }
+.riga-gioco__prezzo--dopo { font-size: 0.68rem; font-weight: 400; color: var(--text-secondary); }
 
 /* ── 13. AMICI ────────────────────────────────────────────── */
 .amici__codici { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--space-md); margin: var(--space-md) 0 var(--space-xs); }

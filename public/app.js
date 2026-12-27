@@ -137,10 +137,11 @@ function riepilogo() {
   // Riepilogo corto, in cima alla lista
   const nCompra = daComprare.filter((x) => x.verdetto?.azione === 'compra').length;
   const nSconto = daComprare.filter((x) => x.stato !== 'pieno' && x.stato !== 'attesa').length;
+  const chiavi = daComprare.reduce((s, x) => s + risparmioChiave(x), 0);
   $('#r-numero').textContent = nCompra || '0';
   $('#riepilogo').classList.toggle('is-zero', !nCompra);
   $('#r-sotto').textContent = !g.length ? 'La lista è vuota: aggiungi un gioco dalla sezione Aggiungi, qui sotto.'
-    : `${g.length === 1 ? '1 gioco seguito' : `${g.length} giochi seguiti`}${nSconto ? `, ${nSconto} in offerta` : ''}${risparmio > 0.005 ? `: sconti per ${eur.format(risparmio)} in tutto` : ''}.`;
+    : `${g.length === 1 ? '1 gioco seguito' : `${g.length} giochi seguiti`}${nSconto ? `, ${nSconto} in offerta` : ''}${risparmio > 0.005 ? `: sconti per ${eur.format(risparmio)} in tutto` : ''}.${chiavi > 0.005 ? ` 🔑 Con le chiavi altri ${eur.format(chiavi)} in meno.` : ''}`;
 
   if (dati.lista?.nome) $('#saluto').textContent = `I giochi di ${dati.lista.nome},`;
   const st = $('#ultimo-giro');
@@ -328,18 +329,28 @@ function card(g) {
     mv ? el('small', { text: ` dal ${dataBreve(mv.da)}` }) : null,
   );
 
-  // Key shop (GG.deals): riga a parte, fuori dal verdetto. Solo se la lista l'ha accesa.
+  // Key shop (GG.deals): in primo piano, subito sotto il verdetto. Solo se la lista l'ha acceso.
   const ks = $('.chiavi', n);
-  if (pcSteam && dati.lista?.keyshop) {
-    const k = g.keyshop, kp = $('.chiavi__prezzo', ks);
+  if (pcSteam && dati.lista?.keyshop && !g.comprato) {
+    const k = g.keyshop, uff = ufficiale(g), meno = risparmioChiave(g);
+    ks.classList.toggle('is-conviene', meno > 0);
+    const vai = $('.chiavi__vai', ks);
     if (k && /^https:\/\/gg\.deals\//.test(k.link || '')) {
-      kp.href = k.link;
-      kp.textContent = `da ${eur.format(k.prezzo)} su GG.deals`;
-      kp.setAttribute('aria-label', `${g.titolo} nei key shop da ${eur.format(k.prezzo)} (si apre GG.deals)`);
-      $('.chiavi__minimo', ks).textContent = [k.minimo ? `minimo ${eur.format(k.minimo)}` : '', `visto ${oraBreve(k.preso)}`].filter(Boolean).join(' · ');
+      $('.chiavi__etichetta', ks).textContent = meno > 0 ? '🔑 Prezzo più basso: con chiave' : '🔑 Con chiave';
+      $('.chiavi__prezzo', ks).textContent = eur.format(k.prezzo);
+      if (meno > 0) $('.chiavi__risparmio', ks).textContent = `risparmi ${eur.format(meno)}`;
+      $('.chiavi__confronto', ks).textContent = !uff ? 'Nessun prezzo in euro nei negozi ufficiali.'
+        : meno > 0 ? `Il miglior negozio ufficiale è ${uff.negozio}, a ${eur.format(uff.prezzo)}.`
+          : `Non conviene: su ${uff.negozio} costa ${eur.format(uff.prezzo)}, da negozio ufficiale.`;
+      $('.chiavi__nota', ks).textContent = [k.minimo ? `Minimo con chiave ${eur.format(k.minimo)}` : '', `prezzo GG.deals del ${oraBreve(k.preso)}`, 'controlla che la chiave valga in Italia'].filter(Boolean).join(' · ');
+      vai.href = k.link;
+      vai.setAttribute('aria-label', `Vedi chi vende la chiave di ${g.titolo} a ${eur.format(k.prezzo)} (si apre GG.deals)`);
     } else {
-      kp.remove();
-      $('.chiavi__minimo', ks).textContent = 'nessun prezzo per ora';
+      $('.chiavi__etichetta', ks).textContent = '🔑 Con chiave';
+      $('.chiavi__riga', ks).remove();
+      $('.chiavi__confronto', ks).textContent = 'Nessun prezzo per ora: arriva col prossimo controllo, se qualche key shop lo vende.';
+      $('.chiavi__nota', ks).remove();
+      vai.remove();
     }
     const ig = $('.chiavi__cerca', ks);
     ig.href = `https://www.instant-gaming.com/it/ricerca/?q=${encodeURIComponent(g.titolo.replace(/[™®©]/g, '').trim()).replace(/%20/g, '+')}`;
@@ -499,12 +510,27 @@ function prezzoMigliore(g) {
   return null;
 }
 
+/** Miglior prezzo in euro fra i negozi ufficiali: { prezzo, negozio } o null. */
+function ufficiale(g) {
+  const ng = g.negozio, b = g.cheapshark?.valuta === 'EUR' ? g.cheapshark.migliore : null;
+  if (b && (!ng || b.prezzo < ng.prezzo)) return { prezzo: b.prezzo, negozio: b.negozio };
+  return ng ? { prezzo: ng.prezzo, negozio: NEGOZI[g.piattaforma] } : null;
+}
+
+/** Quanto si risparmia con la chiave rispetto al miglior negozio ufficiale (0 = non conviene). */
+function risparmioChiave(g) {
+  const u = ufficiale(g);
+  if (!dati.lista?.keyshop || !g.keyshop || g.comprato || g.regalo || !u) return 0;
+  return Math.max(0, Math.round((u.prezzo - g.keyshop.prezzo) * 100) / 100);
+}
+
 function rigaLista(g) {
   const sistema = nomePiattaforma(g);
   const pm = prezzoMigliore(g);
   const fine = pm?.fine ? ` fino al ${new Date(pm.fine).toLocaleDateString('it-IT', { day: 'numeric', month: 'numeric' })}` : '';
   const meta = [sistema, pm ? (pm.sconto > 0 ? `−${pm.sconto}%${fine}` : 'prezzo pieno') : null, pm?.negozio].filter(Boolean).join(' · ');
   const az = g.verdetto?.azione;
+  const chiave = risparmioChiave(g) > 0 ? eur.format(g.keyshop.prezzo) : null;
   const b = el('button', { type: 'button', class: 'riga-gioco' + (g.comprato ? ' is-comprato' : ''), 'data-id': g.id },
     g.immagine ? el('img', { class: 'riga-gioco__img', src: g.immagine, alt: '', loading: 'lazy', decoding: 'async', width: '92', height: '43' })
       : el('span', { class: 'riga-gioco__img riga-gioco__img--vuota' }),
@@ -512,9 +538,10 @@ function rigaLista(g) {
       el('span', { class: 'riga-gioco__titolo', text: (g.priorita ? '★ ' : '') + g.titolo }),
       el('span', { class: 'riga-gioco__meta', text: meta })),
     el('span', { class: 'riga-gioco__destra' },
-      el('span', { class: 'riga-gioco__prezzo', text: pm ? pm.prezzo : '—' }),
+      chiave ? el('span', { class: 'riga-gioco__prezzo riga-gioco__prezzo--chiave', text: `🔑 ${chiave}` }) : null,
+      el('span', { class: 'riga-gioco__prezzo' + (chiave ? ' riga-gioco__prezzo--dopo' : ''), text: chiave ? `ufficiale ${pm.prezzo}` : pm ? pm.prezzo : '—' }),
       az ? el('span', { class: 'riga-gioco__verdetto', 'data-azione': az, text: NOMI_AZIONE[az] || az }) : null));
-  b.setAttribute('aria-label', `${g.titolo}, ${sistema}, ${pm ? pm.prezzo : 'prezzo non disponibile'}${az ? ', ' + (NOMI_AZIONE[az] || az) : ''}: apri il dettaglio`);
+  b.setAttribute('aria-label', `${g.titolo}, ${sistema}, ${chiave ? `${chiave} con chiave, ` : ''}${pm ? pm.prezzo : 'prezzo non disponibile'}${az ? ', ' + (NOMI_AZIONE[az] || az) : ''}: apri il dettaglio`);
   b.addEventListener('click', () => apriDettaglio(g.id, b));
   return b;
 }
@@ -570,7 +597,7 @@ const sconto = (g) => Math.max(g.negozio?.sconto || 0, g.cheapshark?.migliore?.s
 function ordina(a, b) {
   const m = $('#ordina').value;
   if (m === 'nome') return a.titolo.localeCompare(b.titolo, 'it');
-  if (m === 'prezzo') return (a.negozio?.prezzo ?? 1e9) - (b.negozio?.prezzo ?? 1e9);
+  if (m === 'prezzo') { const p = (g) => (ufficiale(g)?.prezzo ?? 1e9) - risparmioChiave(g); return p(a) - p(b); }
   if (m === 'sconto') return sconto(b) - sconto(a);
   if (m === 'voto') return (b.voto ?? -1) - (a.voto ?? -1) || a.titolo.localeCompare(b.titolo, 'it');
   if (m === 'aggiunto') return (b.aggiunto || '').localeCompare(a.aggiunto || '');
